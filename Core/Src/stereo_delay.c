@@ -144,13 +144,14 @@ void DelayInt16_process(float inputSample, uint32_t delay, float *delayLOut, flo
 
 
 
-void DelayFeedback_set(uint8_t val)
+/** @param val feedback amount, 0..1 */
+void DelayFeedback_set(float val)
 {
 	delay_feedback = val;
 }
 
-
-void DelayWet_set(uint8_t val)
+/** @param val dry/wet mix, 0 (dry) .. 1 (wet) */
+void DelayWet_set(float val)
 {
 	delay_wet = val;
 }

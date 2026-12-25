@@ -28,8 +28,8 @@
 
 
 
-void 	DelayFeedback_set(uint8_t val);
-void 	DelayWet_set(uint8_t val);
+void 	DelayFeedback_set(float val);
+void 	DelayWet_set(float val);
 
 
 

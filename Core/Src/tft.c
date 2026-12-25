@@ -69,7 +69,7 @@ DSI_VidCfgTypeDef hdsivideo_handle;
 DSI_CmdCfgTypeDef CmdCfg;
 DSI_LPCmdTypeDef LPCmd;
 DSI_PLLInitTypeDef dsiPllInit;
-static RCC_PeriphCLKInitTypeDef  PeriphClkInitStruct;
+// static RCC_PeriphCLKInitTypeDef  PeriphClkInitStruct;
 
 #if LV_COLOR_DEPTH == 16
 static uint16_t * my_fb = (uint16_t *)LAYER0_ADDRESS;

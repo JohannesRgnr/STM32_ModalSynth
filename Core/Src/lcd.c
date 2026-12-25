@@ -87,7 +87,7 @@ static lv_style_t partials_style;
 static lv_style_t trigArea_style;
 static lv_style_t style_arc_bg;
 static lv_style_t style_arc_indicator;
-static lv_style_t style_arc_knob;
+
 
 
 lv_obj_t * trigArea;
@@ -144,7 +144,8 @@ static void GUI_mainScreen()
 	scr_main = lv_obj_create(NULL);
 
 	/************* Create timer for partials display refresh ************/
-	lv_timer_t * timer_partialDisplay = lv_timer_create(GUI_refreshPartials, 50, NULL);
+	// lv_timer_t * timer_partialDisplay = lv_timer_create(GUI_refreshPartials, 50, NULL);
+	lv_timer_create(GUI_refreshPartials, 50, NULL);
 
 	/************* Create tabs ************/
 	tabview_main = lv_tabview_create(scr_main);
@@ -823,7 +824,7 @@ static void lfo_phase_event_cb(lv_event_t * event)
 	value *= 0.0625f;
 
 	lfo_phaseShift = value; // range between 0. and 1. in 1/16 steps
-	lv_label_set_text_fmt(lfo_phase_label, "%d/16", lv_arc_get_value(arc));
+	lv_label_set_text_fmt(lfo_phase_label, "%d/16", (int)lv_arc_get_value(arc));
 }
 
 

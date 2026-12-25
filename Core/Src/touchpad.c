@@ -127,53 +127,18 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
  */
 static void GUI_triggerArea(uint16_t x, uint16_t y, uint8_t state, lv_indev_data_t *data)
 {
-	if (state == 0)
+	// fundamental from x, decay from y
+	float midiNote = scale(0, 800, 24, 90, x);
+	midiNote = clip(midiNote, 24, 90);
+	const float duration = scale(480, trigAreaTop, 5, 10, y);
+
+	freq.dst = mtof(midiNote);      // audio side glides towards it
+	filterbank.decay = duration;    // picked up at the next control update
+
+	if (state == 0)                 // new single finger touch
 	{
-		if (LV_INDEV_STATE_PR == 1) // new single finger touch
-		{
-			// evaluate fundamental frequency
-			float midiNote = scale(0, 800, 24, 90, x );
-			midiNote = clip(midiNote, 24, 90);
-			float frequency = mtof(midiNote);
-
-			const float duration = scale(480,trigAreaTop, 5, 10, y);
-
-			// immediately jump to frequency
-
-			// freq.val = frequency;
-			// freq.dst = frequency;
-			// filterbank.freq = frequency;
-			// filterbank.decay = duration;
-			// filterbank_update(&filterbank);
-			// Trigger_Note(&exciterAmp);
-
-			freq.dst = frequency;
-			freqJump = 1;               // new note: audio side jumps, no glide
-			filterbank.decay = duration;
-			Trigger_Note(&exciterAmp);
-		}
-	}
-	else  // was already touched
-	{
-		if (LV_INDEV_STATE_PR == 1)
-		{
-			//
-			//
-			// float midiNote = scale(0, 800, 24, 90, x);
-			// midiNote = clip(midiNote, 24, 90);
-			// const float duration = scale(480,trigAreaTop, 5, 10, y);
-			// freq.dst = mtof(midiNote);
-			//
-			// filterbank.decay = duration;
-			// filterbank_update(&filterbank);
-			float midiNote = scale(0, 800, 24, 90, x);
-			midiNote = clip(midiNote, 24, 90);
-			const float duration = scale(480,trigAreaTop, 5, 10, y);
-
-			freq.dst = mtof(midiNote);  // audio side glides towards it
-			filterbank.decay = duration;
-
-		}
+		freqJump = 1;               // new note: audio side jumps, no glide
+		Trigger_Note(&exciterAmp);
 	}
 }
 

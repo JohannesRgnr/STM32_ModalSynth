@@ -22,6 +22,7 @@ uint8_t preset = 1;
 extern filterbank_t filterbank;
 extern spectrum_t spectrum;
 extern line_t exciterAmp, freq;
+extern volatile uint8_t freqJump;
 
 
 static uint8_t CheckForUserButton(void)
@@ -97,19 +98,10 @@ void UserButton(void)
 {
     if (CheckForUserButton())
     {
-        // evaluate fundamental frequency
-        float midiNote = 48;
-        float frequency = mtof(midiNote);
-
-        // immediately jump to frequency
-        freq.val = frequency;
-        freq.dst = frequency;
-        filterbank.freq = frequency;
-        const float duration = 7.5f;
-
-
-        filterbank.decay = duration;
-        filterbank_update(&filterbank);
+        // play C3 (MIDI 48), same mechanism as the touch area
+        freq.dst = mtof(48.0f);
+        freqJump = 1;                   // jump, no glide
+        filterbank.decay = 7.5f;
         Trigger_Note(&exciterAmp);
     }
 
