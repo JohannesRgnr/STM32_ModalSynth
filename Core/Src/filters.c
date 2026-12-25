@@ -30,8 +30,8 @@ float smoothingLP(smoothingLP_t *f, const float sample, const float alpha){
 /**
  * @brief A simple lowpass filter. Specified via cutoff frequency in Hz.
  * @param f
- * @param sample input sample
- * @param alpha alpha = 0: no filtering. alpha close to 1: strong smoothing/filtering
+ * @param sample Input sample
+ * @param cutoff Cutoff frequency in Hz
  * @return filtered sample
  */
 float onepoleLP(onepoleLP_t *f, const float sample, const float cutoff){
@@ -74,7 +74,7 @@ void SVF_LP_init(ZDFLP_t * filter){
  */
 float freq_to_g(float freq_hz)
 {
-    return tanf(PIOVERFS * freq_hz );
+    return tanf(PIOVERFS * freq_hz);
 }
 
 

@@ -105,7 +105,7 @@ void spectrum_load(spectrum_t *s, const float *freqRatios, const float *amps, ui
  */
 void filterbank_init(filterbank_t *f, const spectrum_t *s)
 {
-    f->freq = 110;
+    f->freq = 110.0f;
     f->previousFreq = f->freq;
     f->decay = 8.0f;
     f->previousDecay = f->decay;
@@ -136,10 +136,12 @@ void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s)
  */
 void filterbank_update(filterbank_t *f)
 {
+    const float r = expf(-f->decay);   // same damping for all bands: compute once
     for (int i = 0; i < BANDS; i++)
     {
-        reson[i].r = 1.0f / expf(f->decay);
-        if ( f->freq * f->band_freqratios[i] < 0.45 * FS) // safe NYQUIST limit
+        // reson[i].r = 1.0f / expf(f->decay);
+        reson[i].r = r;
+        if ( f->freq * f->band_freqratios[i] < 0.45f * FS) // safe NYQUIST limit
         {
             reson[i].g = freq_to_g(f->freq * f->band_freqratios[i]);
         }

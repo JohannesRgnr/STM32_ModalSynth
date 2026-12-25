@@ -10,6 +10,7 @@
 
 
 #include<stdint.h>
+#include "math.h"
 #include "audio.h"
 
 
@@ -57,6 +58,36 @@ float lfo_speed = 0.2f;
 float lfo_amp = 0.6f;
 float lfo_phaseShift = 0.1f;
 
+/** Pitch glide / control rate **/
+#define CTRL_BLOCK      32          // samples between filter coefficient updates (must divide the block size)
+#define GLIDE_TIME      0.03f       // pitch smoothing time constant, in seconds
+
+volatile uint8_t freqJump = 1;      // set by the GUI on a new note: jump to freq.dst instead of gliding
+static float logFreq;               // current (smoothed) pitch, as log(frequency)
+static float glideCoef;             // one-pole smoothing coefficient, per control block
+
+/**
+ * @brief Control-rate update: glide pitch towards freq.dst, then recompute the filter coefficients
+ */
+static void controlUpdate(void)
+{
+    const float target = logf(freq.dst);
+
+    if (freqJump)
+    {
+        logFreq = target;
+        freqJump = 0;
+    }
+    else
+    {
+        logFreq += (target - logFreq) * glideCoef;
+    }
+
+    freq.val = expf(logFreq);
+    filterbank.freq = freq.val;
+    filterbank_update(&filterbank);
+}
+
 /**
  * @brief Init audio
  *
@@ -75,7 +106,10 @@ void AUDIO_Init()
 
     filterbank_init(&filterbank, &spectrum);
     multiLFO_init(&lfo, 0.6f, 0.2f);
-    freq.val = freq.dst = 0.f;
+    // freq.val = freq.dst = 0.f;
+    freq.val = freq.dst = 110.f;
+    freqJump = 1;
+    glideCoef = 1.0f - expf(-(float)CTRL_BLOCK / (GLIDE_TIME * FS));
 
 #if DELAY_FX == 1
     Delay_init();
@@ -88,17 +122,21 @@ void AUDIO_Init()
 
  void audioBlock(int16_t *output, const int32_t samples)
 {
-    freq.inc = (freq.dst - freq.val) * (float)samples * TS;
+    // freq.inc = (freq.dst - freq.val) * (float)samples * TS;
 
     lfo.freq = lfo_speed;
     lfo.amp = lfo_amp;
     lfo.phaseShift = lfo_phaseShift;
 
-    /**  Main Audio Loop
+    /*  *************************    Main Audio Loop     *****************************
      *  Filtered noise --> Quadratic Amplitude Enveloppe --> Filterbank --> Delay --> Reverb --> Softclip --> Output
-     *  **/
+     *  ******************************************************************************/
     for (int i = 0; i < samples; i++)
     {
+        // Control rate: pitch glide + filter coefficients
+        if ((i & (CTRL_BLOCK - 1)) == 0)
+            controlUpdate();
+
         // Exciter
         float samp = filteredNoise(&noise);
         exciterAmp.val += exciterAmp.inc;
@@ -114,7 +152,7 @@ void AUDIO_Init()
         samp = samp * exciterAmp.val * exciterAmp.val;
 
         // going through filterbank
-        filterbank.freq = freq.val;
+        // filterbank.freq = freq.val;
         samp = filterbank_process(&filterbank, samp);
 
 
@@ -158,7 +196,7 @@ void AUDIO_Init()
         output[(i << 1) + 1]  = sampleROut;
 
         // increment smoothed values (lines)
-        freq.val += freq.inc;
+        // freq.val += freq.inc;
     }
 }
 

@@ -36,6 +36,7 @@ static void GUI_MorphArea(uint16_t x);
 static TS_StateTypeDef  TS_State;
 static uint8_t wasTouched = 0;
 extern line_t exciterAmp, freq;
+extern volatile uint8_t freqJump;
 extern filterbank_t filterbank;
 extern spectrum_t spectrum;
 
@@ -65,6 +66,7 @@ void touchpad_init(void)
 	lv_indev_t * indev = lv_indev_create();
 	lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
 	lv_indev_set_read_cb(indev, GUI_TSProcess);
+	lv_timer_set_period(lv_indev_get_read_timer(indev), 10);
 }
 
 
@@ -96,7 +98,7 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
 			// if inside trigger area
 			if (active_tab < 3 && data->point.x > 0 && data->point.x < 800 && data->point.y > trigAreaTop  && data->point.y < 480)
 			{
-				data->continue_reading = true;
+				// data->continue_reading = true;
 				GUI_triggerArea(data->point.x, data->point.y, wasTouched, data);
 			}
 			// if inside partials area
@@ -137,11 +139,17 @@ static void GUI_triggerArea(uint16_t x, uint16_t y, uint8_t state, lv_indev_data
 			const float duration = scale(480,trigAreaTop, 5, 10, y);
 
 			// immediately jump to frequency
-			freq.val = frequency;
+
+			// freq.val = frequency;
+			// freq.dst = frequency;
+			// filterbank.freq = frequency;
+			// filterbank.decay = duration;
+			// filterbank_update(&filterbank);
+			// Trigger_Note(&exciterAmp);
+
 			freq.dst = frequency;
-			filterbank.freq = frequency;
+			freqJump = 1;               // new note: audio side jumps, no glide
 			filterbank.decay = duration;
-			filterbank_update(&filterbank);
 			Trigger_Note(&exciterAmp);
 		}
 	}
@@ -149,15 +157,22 @@ static void GUI_triggerArea(uint16_t x, uint16_t y, uint8_t state, lv_indev_data
 	{
 		if (LV_INDEV_STATE_PR == 1)
 		{
-
-
+			//
+			//
+			// float midiNote = scale(0, 800, 24, 90, x);
+			// midiNote = clip(midiNote, 24, 90);
+			// const float duration = scale(480,trigAreaTop, 5, 10, y);
+			// freq.dst = mtof(midiNote);
+			//
+			// filterbank.decay = duration;
+			// filterbank_update(&filterbank);
 			float midiNote = scale(0, 800, 24, 90, x);
 			midiNote = clip(midiNote, 24, 90);
 			const float duration = scale(480,trigAreaTop, 5, 10, y);
-			freq.dst = mtof(midiNote);
 
+			freq.dst = mtof(midiNote);  // audio side glides towards it
 			filterbank.decay = duration;
-			filterbank_update(&filterbank);
+
 		}
 	}
 }
@@ -174,7 +189,7 @@ static void GUI_MorphArea(uint16_t x)
 
 	spectrum_xfade(&spectrum, xfade);
 	filterbank_spectrumLoad(&filterbank, &spectrum);
-	filterbank_update(&filterbank);
+	// filterbank_update(&filterbank);
 
 	GUI_refreshMorphCursor(x);
 }
