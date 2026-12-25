@@ -17,8 +17,10 @@ static float allpass(int32_t location, int32_t *writePos, float input, int32_t d
 static void delay_write(int32_t location, int32_t delSize, int32_t *wPos, float input); // Tom's code
 static float delay_read_linear(int32_t location, int32_t delSize, int32_t wPos, float time); // Tom's code
 
-float float_buffer[AUDIO_BUF];
-int16_t delay_buffer[DELAY_BUF];
+/* In DTCM (see linker script): no cache misses and no cache pollution.
+ * Not zeroed at startup: reverb_Init() clears both buffers. */
+float   float_buffer[AUDIO_BUF] __attribute__((section(".dtcm")));
+int16_t delay_buffer[DELAY_BUF] __attribute__((section(".dtcm")));
 
 float* float_ptr;
 int16_t* short_ptr;

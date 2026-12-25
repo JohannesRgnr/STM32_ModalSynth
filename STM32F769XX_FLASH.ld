@@ -55,7 +55,8 @@ ENTRY(Reset_Handler)
 /* Specify the memory areas */
 MEMORY
 {
-RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 512K
+DTCMRAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 128K   /* tightly coupled, never cached: only what is marked .dtcm */
+RAM (xrw)      : ORIGIN = 0x20020000, LENGTH = 384K   /* SRAM1 + SRAM2, cached: everything else */
 FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 2048K
 }
 
@@ -224,6 +225,15 @@ SECTIONS
 
   PROVIDE( __bss_start = __tbss_start );
   PROVIDE( __bss_size = __bss_end - __bss_start );
+
+    /* Variables marked __attribute__((section(".dtcm"))) go into DTCM.
+     * NOLOAD: NOT zeroed or initialised by the startup code, the program must clear them itself. */
+    .dtcm (NOLOAD) : ALIGN(32)
+    {
+      *(.dtcm)
+      *(.dtcm*)
+      . = ALIGN(4);
+    } >DTCMRAM
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack (NOLOAD) :
