@@ -41,20 +41,20 @@ float onepoleLP(onepoleLP_t *f, const float sample, const float cutoff){
     return output;
 }
 
-/**
- * @brief 2-pole resonant state variable filter, in bandpass mode
- * @param f
- * @param sample input sample
- * @return filtered sample
- */
-float SVF_BP_compute(reson_t *f, const float sample)
-{
-    const float hp = (sample - 2.0f * f->r * f->s1 - f->g * f->s1 - f->s2) / (1.0f + 2.0f * f->r * f->g + f->g * f->g);
-    const float bp = f->g * hp + f->s1;
-    f->s1 = f->g * hp + bp; // state update in 1st integrator
-    f->s2 += 2 * f->g * bp; // state update in 2nd integrator
-    return bp;
-}
+// /**
+//  * @brief 2-pole resonant state variable filter, in bandpass mode
+//  * @param f
+//  * @param sample input sample
+//  * @return filtered sample
+//  */
+// float SVF_BP_compute(reson_t *f, const float sample)
+// {
+//     const float hp = (sample - 2.0f * f->r * f->s1 - f->g * f->s1 - f->s2) / (1.0f + 2.0f * f->r * f->g + f->g * f->g);
+//     const float bp = f->g * hp + f->s1;
+//     f->s1 = f->g * hp + bp; // state update in 1st integrator
+//     f->s2 += 2 * f->g * bp; // state update in 2nd integrator
+//     return bp;
+// }
 
 
 

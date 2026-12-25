@@ -134,20 +134,47 @@ void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s)
  * Update the filters of the filterbank according to new frequency and decay inputs
  * @param f instance of the filterbank
  */
+// void filterbank_update(filterbank_t *f)
+// {
+//     const float r = expf(-f->decay);   // same damping for all bands: compute once
+//     for (int i = 0; i < BANDS; i++)
+//     {
+//         // reson[i].r = 1.0f / expf(f->decay);
+//         reson[i].r = r;
+//         if ( f->freq * f->band_freqratios[i] < 0.45f * FS) // safe NYQUIST limit
+//         {
+//             reson[i].g = freq_to_g(f->freq * f->band_freqratios[i]);
+//         }
+//         else
+//         {
+//             reson[i].g  = 0.f;
+//         }
+//     }
+// }
 void filterbank_update(filterbank_t *f)
 {
     const float r = expf(-f->decay);   // same damping for all bands: compute once
+    const float k = 2.0f * r;
+
     for (int i = 0; i < BANDS; i++)
     {
-        // reson[i].r = 1.0f / expf(f->decay);
-        reson[i].r = r;
-        if ( f->freq * f->band_freqratios[i] < 0.45f * FS) // safe NYQUIST limit
+        reson_t *res = &reson[i];
+        const float bandFreq = f->freq * f->band_freqratios[i];
+
+        res->r = r;
+        if (bandFreq < 0.45f * FS) // safe NYQUIST limit
         {
-            reson[i].g = freq_to_g(f->freq * f->band_freqratios[i]);
+            const float g = freq_to_g(bandFreq);
+            res->g  = g;
+            res->a1 = 1.0f / (1.0f + g * (g + k));
+            res->a2 = g * res->a1;
+            res->a3 = g * res->a2;
         }
         else
         {
-            reson[i].g  = 0.f;
+            // band above the limit: silence it and clear its state
+            res->g = res->a1 = res->a2 = res->a3 = 0.0f;
+            res->s1 = res->s2 = 0.0f;
         }
     }
 }

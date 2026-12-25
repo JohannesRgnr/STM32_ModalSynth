@@ -31,6 +31,16 @@ message("Build type: " ${CMAKE_BUILD_TYPE})
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
+# Link-time optimisation for Release builds: lets the compiler inline
+# per-sample functions across .c files (SVF, LFO lerp, filterbank...)
+include(CheckIPOSupported)
+check_ipo_supported(RESULT ipo_supported OUTPUT ipo_msg LANGUAGES C)
+if(ipo_supported)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+else()
+    message(WARNING "LTO not supported: ${ipo_msg}")
+endif()
+
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME}
         Core/Src/audio.c
