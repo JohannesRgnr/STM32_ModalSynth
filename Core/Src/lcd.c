@@ -82,6 +82,29 @@ int32_t trigAreaTop;
 
 // void GUI_lfoScreen(void);
 
+/************* Audio CPU load display ************/
+extern volatile float audioLoadAvg;
+extern volatile float audioLoadPeak;
+static lv_obj_t * cpuLoad_label;
+
+static void GUI_refreshCpuLoad(lv_timer_t * timer)
+{
+	const int avg  = (int)(100.0f * audioLoadAvg  + 0.5f);
+	const int peak = (int)(100.0f * audioLoadPeak + 0.5f);
+	audioLoadPeak = 0.0f;   // restart peak hold for the next period
+	lv_label_set_text_fmt(cpuLoad_label, "audio %d%%  peak %d%%", avg, peak);
+}
+
+static void GUI_cpuLoadInit(void)
+{
+	cpuLoad_label = lv_label_create(lv_layer_top());   // top layer: visible on every screen
+	lv_obj_set_style_text_font(cpuLoad_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(cpuLoad_label, lv_palette_main(LV_PALETTE_ORANGE), 0);
+	lv_obj_align(cpuLoad_label, LV_ALIGN_BOTTOM_MID, 0, -2);
+	lv_label_set_text(cpuLoad_label, "audio --");
+	lv_timer_create(GUI_refreshCpuLoad, 500, NULL);
+}
+
 void GUI_Init()
 {
 	GUI_mainScreen();
@@ -90,6 +113,8 @@ void GUI_Init()
 	GUI_effectsScreen();
 	GUI_settingsScreen();
 	lv_screen_load(scr_main);
+
+	GUI_cpuLoadInit();
 }
 
 

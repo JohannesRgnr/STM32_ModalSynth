@@ -66,6 +66,20 @@ volatile uint8_t freqJump = 1;      // set by the GUI on a new note: jump to fre
 static float logFreq;               // current (smoothed) pitch, as log(frequency)
 static float glideCoef;             // one-pole smoothing coefficient, per control block
 
+/** CPU load measurement (DWT cycle counter) **/
+volatile float audioLoadAvg  = 0.f;     // smoothed audio load, 0..1 (1 = 100 % of the available time)
+volatile float audioLoadPeak = 0.f;     // worst block since the GUI last read it
+static float cyclesPerSample;           // CPU cycles available per audio frame
+
+static void CycleCounter_Init(void)
+{
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   // enable the trace/debug block
+    DWT->LAR = 0xC5ACCE55;                              // unlock DWT (required on Cortex-M7)
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;                // start the cycle counter
+    cyclesPerSample = (float)SystemCoreClock / FS;
+}
+
 /**
  * @brief Control-rate update: glide pitch towards freq.dst, then recompute the filter coefficients
  */
@@ -110,6 +124,8 @@ void AUDIO_Init()
     freq.val = freq.dst = 110.f;
     freqJump = 1;
     glideCoef = 1.0f - expf(-(float)CTRL_BLOCK / (GLIDE_TIME * FS));
+
+    CycleCounter_Init();
 
 #if DELAY_FX == 1
     Delay_init();
@@ -201,14 +217,39 @@ void AUDIO_Init()
 }
 
 
+// void BSP_AUDIO_OUT_HalfTransfer_CallBack(void)
+// {
+//     audioBlock(codecBuffer, BUFFER_SIZE_DIV_4);
+// }
+//
+// void BSP_AUDIO_OUT_TransferComplete_CallBack(void)
+// {
+//     audioBlock(codecBuffer + BUFFER_SIZE_DIV_2, BUFFER_SIZE_DIV_4);
+// }
+
+/**
+ * @brief Run one audio block and measure how much of the available time it used
+ */
+static void audioBlockMeasured(int16_t *output, const int32_t samples)
+{
+    const uint32_t t0 = DWT->CYCCNT;
+    audioBlock(output, samples);
+    const uint32_t cycles = DWT->CYCCNT - t0;          // unsigned subtraction handles wrap-around
+
+    const float load = (float)cycles / (cyclesPerSample * (float)samples);
+    audioLoadAvg += 0.05f * (load - audioLoadAvg);     // smoothed over ~20 blocks
+    if (load > audioLoadPeak)
+        audioLoadPeak = load;
+}
+
 void BSP_AUDIO_OUT_HalfTransfer_CallBack(void)
 {
-    audioBlock(codecBuffer, BUFFER_SIZE_DIV_4);
+    audioBlockMeasured(codecBuffer, BUFFER_SIZE_DIV_4);
 }
 
 void BSP_AUDIO_OUT_TransferComplete_CallBack(void)
 {
-    audioBlock(codecBuffer + BUFFER_SIZE_DIV_2, BUFFER_SIZE_DIV_4);
+    audioBlockMeasured(codecBuffer + BUFFER_SIZE_DIV_2, BUFFER_SIZE_DIV_4);
 }
 
 void BSP_AUDIO_OUT_Error_CallBack(void)
