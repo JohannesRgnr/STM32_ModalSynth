@@ -464,7 +464,9 @@ static void GUI_effectsScreen()
 	lv_obj_add_style(delayArea, &trigArea_style, 0);
 	lv_obj_remove_flag(delayArea, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CHECKABLE | LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_style_bg_color(delayArea, lv_palette_darken(LV_PALETTE_GREY, 4), 0);
-	lv_obj_set_style_opa(delayArea, 160,0);
+	// lv_obj_set_style_opa(delayArea, 160,0);
+	lv_obj_set_style_bg_opa(delayArea, 160, 0);
+	lv_obj_set_style_border_opa(delayArea, 160, 0);
 	lv_obj_set_pos(delayArea, 20, 80);
 	lv_obj_set_size(delayArea, trigAreaWidth - 40, 130);
 	lv_obj_set_style_radius(delayArea, 16, 0);
@@ -473,7 +475,9 @@ static void GUI_effectsScreen()
 	lv_obj_add_style(reverbArea, &trigArea_style, 0);
 	lv_obj_remove_flag(reverbArea, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CHECKABLE | LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_style_bg_color(reverbArea, lv_palette_darken(LV_PALETTE_GREY, 4), 0);
-	lv_obj_set_style_opa(reverbArea, 160,0);
+	// lv_obj_set_style_opa(reverbArea, 160,0);
+	lv_obj_set_style_bg_opa(reverbArea, 160, 0);
+	lv_obj_set_style_border_opa(reverbArea, 160, 0);
 	lv_obj_set_pos(reverbArea, 20, 220);
 	lv_obj_set_size(reverbArea, trigAreaWidth - 40, 130);
 	lv_obj_set_style_radius(reverbArea, 16, 0);
@@ -891,8 +895,38 @@ void GUI_refreshMorphCursor(float x)
 
 
 
+// void GUI_refreshPartials(lv_timer_t * timer)
+// {
+// 	for (int i = 0; i < BANDS; i++)
+// 	{
+// 		float amplitude = spectrum.amps[i] * lfo.output[i];
+//
+// 		const int32_t height = (int32_t)(maxPartialHeight * amplitude);
+// 		const int32_t xPos = (uint16_t)((spectrum.freqRatios[i] -1) * PARTIALSPACING + PARTIALSAREA_X);
+// 		const int32_t yPos = PARTIALSAREA_Y + (maxPartialHeight - height);
+// 		const int32_t opacity = 75 + 180.0f * amplitude; // opacity proportional to amplitude
+//
+// 		// display only if partial fits within the partials area
+// 		if (xPos < PARTIALSAREA_X + PARTIALSAREAWIDTH)
+// 		{
+// 			lv_obj_set_pos(partial[i], xPos, yPos);
+// 			lv_obj_set_height(partial[i], height);
+// 			lv_obj_set_style_opa(partial[i], opacity, 0);
+// 			lv_obj_remove_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
+// 		} else
+// 		{
+// 			lv_obj_add_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
+// 		}
+// 	}
+// }
+
 void GUI_refreshPartials(lv_timer_t * timer)
 {
+	// last values sent to LVGL: only touch a bar when something actually changed
+	static int32_t lastX[BANDS], lastY[BANDS], lastH[BANDS], lastOpa[BANDS];
+	static bool    lastHidden[BANDS];
+	static bool    initialised = false;
+
 	for (int i = 0; i < BANDS; i++)
 	{
 		float amplitude = spectrum.amps[i] * lfo.output[i];
@@ -905,15 +939,26 @@ void GUI_refreshPartials(lv_timer_t * timer)
 		// display only if partial fits within the partials area
 		if (xPos < PARTIALSAREA_X + PARTIALSAREAWIDTH)
 		{
-			lv_obj_set_pos(partial[i], xPos, yPos);
-			lv_obj_set_height(partial[i], height);
-			lv_obj_set_style_opa(partial[i], opacity, 0);
-			lv_obj_remove_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
-		} else
+			if (!initialised || lastHidden[i] || xPos != lastX[i] || yPos != lastY[i]
+				|| height != lastH[i] || opacity != lastOpa[i])
+			{
+				lv_obj_set_pos(partial[i], xPos, yPos);
+				lv_obj_set_height(partial[i], height);
+				lv_obj_set_style_bg_opa(partial[i], (lv_opa_t)opacity, 0);       // no extra render layer,
+				lv_obj_set_style_border_opa(partial[i], (lv_opa_t)opacity, 0);   // unlike lv_obj_set_style_opa()
+				lv_obj_remove_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
+
+				lastX[i] = xPos;  lastY[i] = yPos;  lastH[i] = height;  lastOpa[i] = opacity;
+				lastHidden[i] = false;
+			}
+		}
+		else if (!initialised || !lastHidden[i])
 		{
 			lv_obj_add_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
+			lastHidden[i] = true;
 		}
 	}
+	initialised = true;
 }
 
 
