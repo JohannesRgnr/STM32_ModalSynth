@@ -16,18 +16,11 @@
 #include "stm32f769i_discovery.h"
 #include "stm32f769i_discovery_lcd.h"
 #include "stm32f769i_discovery_sdram.h"
+#include "dma2d.h"
 
 /*********************
  *      DEFINES
  *********************/
-
-/* DMA Stream parameters definitions. You can modify these parameters to select
-   a different DMA Stream and/or channel.
-   But note that only DMA2 Streams are capable of Memory to Memory transfers. */
-#define DMA_STREAM               DMA2_Stream0
-#define DMA_CHANNEL              DMA_CHANNEL_0
-#define DMA_STREAM_IRQ           DMA2_Stream0_IRQn
-#define DMA_STREAM_IRQHANDLER    DMA2_Stream0_IRQHandler
 
 #if TFT_NO_TEARING
 #define ZONES               4       /*Divide the screen into zones to handle tearing effect*/
@@ -61,10 +54,10 @@ static void tft_flush_cb(lv_disp_t * disp, const lv_area_t * area, uint8_t * pxm
 static void LCD_Config(void);
 static void LTDC_Init(void);
 
-/*DMA to flush to frame buffer*/
-static void DMA_Config(void);
-static void DMA_TransferComplete(DMA_HandleTypeDef *han);
-static void DMA_TransferError(DMA_HandleTypeDef *han);
+/*DMA2D to flush to frame buffer*/
+static void DMA2D_Config(void);
+static void DMA2D_TransferComplete(DMA2D_HandleTypeDef *han);
+static void DMA2D_TransferError(DMA2D_HandleTypeDef *han);
 
 /**********************
  *  STATIC VARIABLES
@@ -85,14 +78,6 @@ static uint32_t * my_fb = (uint32_t *)LAYER0_ADDRESS;
 #endif
 
 static lv_display_t * disp;
-
-static DMA_HandleTypeDef     DmaHandle;
-static volatile int32_t x1_flush;
-static volatile int32_t y1_flush;
-static volatile int32_t x2_flush;
-static volatile int32_t y2_flush;
-static volatile int32_t y_flush_act;
-static volatile const uint8_t * buf_to_flush;
 
 static volatile bool refr_qry;
 static volatile uint32_t t_last = 0;
@@ -142,7 +127,7 @@ void tft_init(void)
 			OTM8009A_CMD_DISPON,
 			0x00);
 
-	DMA_Config();
+	DMA2D_Config();
 
 	static uint8_t buf1[TFT_HOR_RES * 48 * 2];
 	static uint8_t buf2[TFT_HOR_RES * 48 * 2];
@@ -157,27 +142,20 @@ void tft_init(void)
 
 static void tft_flush_cb(lv_disp_t * disp, const lv_area_t * area, uint8_t * pxmap)
 {
+	const uint32_t w = (uint32_t)lv_area_get_width(area);
+	const uint32_t h = (uint32_t)lv_area_get_height(area);
 
-	SCB_CleanInvalidateDCache();
+	/* LVGL rendered into a cached buffer with the CPU: write those cache lines
+	 * back to RAM so DMA2D reads the new pixels (only this buffer, not the whole cache) */
+	const uint32_t start = (uint32_t)pxmap & ~31UL;              // align down to a cache line
+	const uint32_t end   = (uint32_t)pxmap + w * h * 2;
+	SCB_CleanDCache_by_Addr((uint32_t *)start, (int32_t)(end - start));
 
-	/*Truncate the area to the screen*/
-	int32_t act_x1 = area->x1 < 0 ? 0 : area->x1;
-	int32_t act_y1 = area->y1 < 0 ? 0 : area->y1;
-	int32_t act_x2 = area->x2 > TFT_HOR_RES - 1 ? TFT_HOR_RES - 1 : area->x2;
-	int32_t act_y2 = area->y2 > TFT_VER_RES - 1 ? TFT_VER_RES - 1 : area->y2;
-
-	x1_flush = act_x1;
-	y1_flush = act_y1;
-	x2_flush = act_x2;
-	y2_flush = act_y2;
-	y_flush_act = act_y1;
-	buf_to_flush = pxmap;
-
-	/*Use DMA instead of DMA2D to leave it free for GPU*/
-	HAL_StatusTypeDef err;
-	err = HAL_DMA_Start_IT(&DmaHandle,(uint32_t)buf_to_flush, (uint32_t)&my_fb[y_flush_act * TFT_HOR_RES + x1_flush],
-			  (x2_flush - x1_flush + 1));
-	if(err != HAL_OK)
+	/* One DMA2D transfer for the whole rectangle: w x h pixels,
+	 * skipping (screen width - w) pixels at the end of each line of the frame buffer */
+	hdma2d.Instance->OOR = TFT_HOR_RES - w;
+	if (HAL_DMA2D_Start_IT(&hdma2d, (uint32_t)pxmap,
+	                       (uint32_t)&my_fb[area->y1 * TFT_HOR_RES + area->x1], w, h) != HAL_OK)
 	{
 		while(1);	/*Halt on error*/
 	}
@@ -459,114 +437,38 @@ void HAL_DSI_EndOfRefreshCallback(DSI_HandleTypeDef *hdsi)
 #endif
 
 /**
-  * @brief  Configure the DMA controller according to the Stream parameters
-  *         defined in main.h file
-  * @note  This function is used to :
-  *        -1- Enable DMA2 clock
-  *        -2- Select the DMA functional Parameters
-  *        -3- Select the DMA instance to be used for the transfer
-  *        -4- Select Callbacks functions called after Transfer complete and
-               Transfer error interrupt detection
-  *        -5- Initialize the DMA stream
-  *        -6- Configure NVIC for DMA transfer complete/error interrupts
-  * @param  None
-  * @retval None
+  * @brief  Configure DMA2D for the LVGL flush (memory-to-memory, RGB565 -> RGB565)
+  * @note   Uses the CubeMX handle hdma2d and its DMA2D_IRQHandler in stm32f7xx_it.c
   */
-static void DMA_Config(void)
+static void DMA2D_Config(void)
 {
-  /*## -1- Enable DMA2 clock #################################################*/
-  __HAL_RCC_DMA2_CLK_ENABLE();
+	MX_DMA2D_Init();                                  // CubeMX init: M2M, RGB565, enables the DMA2D clock
 
-  /*##-2- Select the DMA functional Parameters ###############################*/
-  DmaHandle.Init.Channel = DMA_CHANNEL;                     /* DMA_CHANNEL_0                    */
-  DmaHandle.Init.Direction = DMA_MEMORY_TO_MEMORY;          /* M2M transfer mode                */
-  DmaHandle.Init.PeriphInc = DMA_PINC_ENABLE;               /* Peripheral increment mode Enable */
-  DmaHandle.Init.MemInc = DMA_MINC_ENABLE;                  /* Memory increment mode Enable     */
-#if LV_COLOR_DEPTH == 16
-  DmaHandle.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD; /* Peripheral data alignment : 16bit */
-  DmaHandle.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;    /* memory data alignment : 16bit     */
-#else
-  DmaHandle.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD; /* Peripheral data alignment : 16bit */
-  DmaHandle.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;    /* memory data alignment : 16bit     */
-#endif
-  DmaHandle.Init.Mode = DMA_NORMAL;                         /* Normal DMA mode                  */
-  DmaHandle.Init.Priority = DMA_PRIORITY_HIGH;              /* priority level : high            */
-  DmaHandle.Init.FIFOMode = DMA_FIFOMODE_ENABLE;            /* FIFO mode enabled                */
-  DmaHandle.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_1QUARTERFULL; /* FIFO threshold: 1/4 full   */
-  DmaHandle.Init.MemBurst = DMA_MBURST_SINGLE;              /* Memory burst                     */
-  DmaHandle.Init.PeriphBurst = DMA_PBURST_SINGLE;           /* Peripheral burst                 */
+	hdma2d.XferCpltCallback  = DMA2D_TransferComplete;
+	hdma2d.XferErrorCallback = DMA2D_TransferError;
 
-  /*##-3- Select the DMA instance to be used for the transfer : DMA2_Stream0 #*/
-  DmaHandle.Instance = DMA_STREAM;
-
-  /*##-4- Initialize the DMA stream ##########################################*/
-  if(HAL_DMA_Init(&DmaHandle) != HAL_OK)
-  {
-    while(1);
-  }
-
-  /*##-5- Select Callbacks functions called after Transfer complete and Transfer error */
-  HAL_DMA_RegisterCallback(&DmaHandle, HAL_DMA_XFER_CPLT_CB_ID, DMA_TransferComplete);
-  HAL_DMA_RegisterCallback(&DmaHandle, HAL_DMA_XFER_ERROR_CB_ID, DMA_TransferError);
-
-  /*##-6- Configure NVIC for DMA transfer complete/error interrupts ##########*/
-  HAL_NVIC_SetPriority(DMA_STREAM_IRQ, 0, 0);
-  HAL_NVIC_EnableIRQ(DMA_STREAM_IRQ);
+	HAL_NVIC_SetPriority(DMA2D_IRQn, 5, 0);
+	HAL_NVIC_EnableIRQ(DMA2D_IRQn);
 }
 
 /**
-  * @brief  DMA conversion complete callback
-  * @note   This function is executed when the transfer complete interrupt
-  *         is generated
-  * @retval None
+  * @brief  DMA2D transfer complete: the whole area is in the frame buffer
   */
-static void DMA_TransferComplete(DMA_HandleTypeDef *han)
+static void DMA2D_TransferComplete(DMA2D_HandleTypeDef *han)
 {
-	y_flush_act ++;
-
-	if(y_flush_act > y2_flush) {
 #if TFT_NO_TEARING
-		if(lv_disp_flush_is_last(disp)) refr_qry = true;
-		else lv_disp_flush_ready(disp);
+	if(lv_disp_flush_is_last(disp)) refr_qry = true;
+	else lv_disp_flush_ready(disp);
 #else
-		if(lv_disp_flush_is_last(disp)) HAL_DSI_Refresh(&hdsi_discovery);
+	if(lv_disp_flush_is_last(disp)) HAL_DSI_Refresh(&hdsi_discovery);
 
-		lv_disp_flush_ready(disp);
+	lv_disp_flush_ready(disp);
 #endif
-	} else {
-	  buf_to_flush += (x2_flush - x1_flush + 1) * 2;
-	  /*##-7- Start the DMA transfer using the interrupt mode ####################*/
-	  /* Configure the source, destination and buffer size DMA fields and Start DMA Stream transfer */
-	  /* Enable All the DMA interrupts */
-	  if(HAL_DMA_Start_IT(han,(uint32_t)buf_to_flush, (uint32_t)&my_fb[y_flush_act * TFT_HOR_RES + x1_flush],
-						  (x2_flush - x1_flush + 1)) != HAL_OK)
-	  {
-	    while(1);	/*Halt on error*/
-	  }
-	}
 }
 
-/**
-  * @brief  DMA conversion error callback
-  * @note   This function is executed when the transfer error interrupt
-  *         is generated during DMA transfer
-  * @retval None
-  */
-static void DMA_TransferError(DMA_HandleTypeDef *han)
+static void DMA2D_TransferError(DMA2D_HandleTypeDef *han)
 {
-    while(1);
-}
-
-
-/**
-  * @brief  This function handles DMA Stream interrupt request.
-  * @param  None
-  * @retval None
-  */
-void DMA_STREAM_IRQHANDLER(void)
-{
-    /* Check the interrupt and clear flag */
-    HAL_DMA_IRQHandler(&DmaHandle);
+	while(1);
 }
 
 /**
