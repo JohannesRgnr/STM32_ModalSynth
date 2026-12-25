@@ -11,7 +11,7 @@
 #define MODAL_SYNTH_USR_BTN_H
 #include <stdint.h>
 
-static uint8_t CheckForUserButton(void);
+// static uint8_t CheckForUserButton(void);
 void UserButton(void);
 
 

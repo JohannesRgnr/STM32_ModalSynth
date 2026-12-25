@@ -37,15 +37,15 @@ void Delay_init(void);
 void Delay_process(float x, uint32_t delay, float *delayLOut, float *delayROut);
 void DelayInt16_process(float x, uint32_t delay, float *delayLOut, float *delayROut);
 
-static void Delay_writeBufferL(float value);
-static void Delay_writeBufferR(float value);
-static float Delay_readBufferL(uint32_t delay);
-static float Delay_readBufferR(uint32_t delay);
-
-static void DelayInt16_writeBufferL(float value);
-static void DelayInt16_writeBufferR(float value);
-static float DelayInt16_readBufferL(uint32_t delay);
-static float DelayInt16_readBufferR(uint32_t delay);
+// static void Delay_writeBufferL(float value);
+// static void Delay_writeBufferR(float value);
+// static float Delay_readBufferL(uint32_t delay);
+// static float Delay_readBufferR(uint32_t delay);
+//
+// static void DelayInt16_writeBufferL(float value);
+// static void DelayInt16_writeBufferR(float value);
+// static float DelayInt16_readBufferL(uint32_t delay);
+// static float DelayInt16_readBufferR(uint32_t delay);
 
 
 #endif //MODAL_SYNTH_STEREO_DELAY_H

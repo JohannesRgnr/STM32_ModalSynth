@@ -19,6 +19,26 @@
 #include "touchpad.h"
 #include "touchscreen.h"
 
+static void GUI_mainScreen();
+static void GUI_effectsScreen();
+static void GUI_settingsScreen();
+
+/* Private (static) functions of this file */
+static void tabview_event_cb(lv_event_t * event);
+static void spectrum_a_event_cb(lv_event_t * event);
+static void spectrum_b_event_cb(lv_event_t * event);
+static void lfo_speed_event_cb(lv_event_t * event);
+static void lfo_amp_event_cb(lv_event_t * event);
+static void lfo_phase_event_cb(lv_event_t * event);
+static void delay_time_event_cb(lv_event_t * event);
+static void delay_fbk_event_cb(lv_event_t * event);
+static void delay_drywet_event_cb(lv_event_t * event);
+static void rvb_time_event_cb(lv_event_t * event);
+static void rvb_fbk_event_cb(lv_event_t * event);
+static void rvb_amount_event_cb(lv_event_t * event);
+static void volume_event_cb(lv_event_t * event);
+static void create_tabview(lv_obj_t * tabview);
+
 extern spectrum_t spectrum;
 extern filterbank_t filterbank;
 extern lfo_t lfo;

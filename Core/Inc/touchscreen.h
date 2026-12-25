@@ -20,9 +20,9 @@ void do_ts();
 void Touchscreen(void);
 
 // void ts_triggerArea(uint16_t x, uint16_t y, uint8_t state);
-static void ts_MorphArea(uint16_t x, uint16_t y, uint8_t state);
-static void ts_MenuArea(uint16_t x, uint8_t state);
-
-static void inc_Preset(uint8_t leftOrRight);
+// static void ts_MorphArea(uint16_t x, uint16_t y, uint8_t state);
+// static void ts_MenuArea(uint16_t x, uint8_t state);
+//
+// static void inc_Preset(uint8_t leftOrRight);
 
 #endif //MODAL_SYNTH_TOUCHSCREEN_H

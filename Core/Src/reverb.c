@@ -12,7 +12,10 @@
 #include "filters.h"
 #include "help_func.h"
 
-
+/* Private (static) functions of this file */
+static float allpass(int32_t location, int32_t *writePos, float input, int32_t delaySamps, float gain); // Tom's code
+static void delay_write(int32_t location, int32_t delSize, int32_t *wPos, float input); // Tom's code
+static float delay_read_linear(int32_t location, int32_t delSize, int32_t wPos, float time); // Tom's code
 
 float float_buffer[AUDIO_BUF];
 int16_t delay_buffer[DELAY_BUF];
