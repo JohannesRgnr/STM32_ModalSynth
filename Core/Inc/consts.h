@@ -11,12 +11,9 @@
 #define MODAL_SYNTH_CONSTS_H
 
 
-#define FS                  44100.f     // selected samplerate
-/*  Actual samplerate is actually 41666 Hz (derived from I2S clock)..
- *   we take that into account for accurate tuning
- *                 0.2% off...   not so crucial, but well ....... */
-
-#define correctedFS         41666.f   // real samplerate (check STM32CubeMX configuration)
+#define FS                  44100.f     // samplerate
+/*  BSP_AUDIO_OUT_Init() clocks SAI1 from PLLI2S (1 MHz * 429 / 2 / 19 = 11.289 MHz = 256 * 44.1 kHz),
+ *  overriding the PLLSAI setting from CubeMX, so the real rate is 44.1 kHz (44099.6 Hz).  */
 
 
 

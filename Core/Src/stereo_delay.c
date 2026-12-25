@@ -40,12 +40,14 @@ void Delay_init(void)
 
 static void Delay_writeBufferL(float value)
 {
-	*(delaylineL + (++writePointerL & mask)) = value;
+	*(delaylineInt16L + (++writePointerL & mask)) = floatToInt16(value);
+	// *(delaylineL + (++writePointerL & mask)) = value;
 }
 
 static void Delay_writeBufferR(float value)
 {
-	*(delaylineR + (++writePointerR & mask)) = value;
+	*(delaylineInt16R + (++writePointerR & mask)) = floatToInt16(value);
+	// *(delaylineR + (++writePointerR & mask)) = value;
 }
 
 

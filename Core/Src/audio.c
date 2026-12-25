@@ -143,9 +143,11 @@ void AUDIO_Init()
 {
     // freq.inc = (freq.dst - freq.val) * (float)samples * TS;
 
-    lfo.freq = lfo_speed;
-    lfo.amp = lfo_amp;
-    lfo.phaseShift = lfo_phaseShift;
+    // lfo.freq = lfo_speed;
+    // lfo.amp = lfo_amp;
+    // lfo.phaseShift = lfo_phaseShift;
+
+    multiLFO_setParams(&lfo, lfo_speed, lfo_amp, lfo_phaseShift);
 
     /*  *************************    Main Audio Loop     *****************************
      *  Filtered noise --> Quadratic Amplitude Enveloppe --> Filterbank --> Delay --> Reverb --> Softclip --> Output

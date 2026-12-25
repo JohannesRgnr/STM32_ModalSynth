@@ -11,7 +11,7 @@
 
 #include <math.h>
 
-#include "CONSTS.h"
+#include "consts.h"
 
 
 /**

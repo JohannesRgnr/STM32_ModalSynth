@@ -10,6 +10,7 @@
 #include "../Inc/reverb.h"
 
 #include "filters.h"
+#include "help_func.h"
 
 
 
@@ -159,7 +160,8 @@ static void delay_write(int32_t location, int32_t delSize, int32_t* wPos, float 
     if (writePos < 0)
         writePos += delSize;
     *wPos = writePos;
-    *(delay_buffer + location + writePos) = (int16_t)(32767.0f * input);
+    // *(delay_buffer + location + writePos) = (int16_t)(32767.0f * input);
+    *(delay_buffer + location + writePos) = floatToInt16(input);
 }
 
 

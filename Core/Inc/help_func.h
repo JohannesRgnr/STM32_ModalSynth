@@ -62,6 +62,19 @@ static inline float Crossfade(const float a, const float b, const float fade)
 
 
 /**
+ * @brief Convert a float sample to int16 with hard clipping to [-1, 1]
+ * @note  A plain (int16_t)(32767.0f * x) wraps around for |x| > 1 (e.g. 1.2 -> -26216)
+ */
+static inline int16_t floatToInt16(float x)
+{
+    if (x > 1.0f)
+        x = 1.0f;
+    if (x < -1.0f)
+        x = -1.0f;
+    return (int16_t)(32767.0f * x);
+}
+
+/**
  * @brief Pade-approximation of tanh for soft clipping
  * @from https://www.musicdsp.org/en/latest/Other/238-rational-tanh-approximation.html
  * @param x float value to soft-clip

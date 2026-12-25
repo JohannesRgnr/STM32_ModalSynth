@@ -128,9 +128,12 @@ int main(void)
     /* Initialize all configured peripherals */
     MX_GPIO_Init();
     MX_I2C1_Init();
-    MX_SAI1_Init();
+
+    MX_SAI1_Init();          // redundant: BSP_AUDIO_OUT_Init() re-inits SAI1 on PLLI2S (kept, harmless)
+    // MX_DMA2D_Init();      // called from tft_init() (DMA2D flush)
+    MX_DSIHOST_DSI_Init();   // keep: sets hdsi.Instance, used by DSI_IRQHandler (tft.c uses hdsi_discovery)
     // MX_DMA2D_Init();
-    MX_DSIHOST_DSI_Init();
+
     MX_USART1_UART_Init();
     /* USER CODE BEGIN 2 */
     HAL_UART_Transmit(&huart1, (uint8_t*)intro_string, strlen(intro_string), HAL_MAX_DELAY);
