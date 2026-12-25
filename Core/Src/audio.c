@@ -27,11 +27,14 @@
 #define DELAY_FX 1
 #define REVERB_FX 1
 
-/**
- * @brief Audio Buffer - x samples X 2 channels = 2 * x samples
- * @note Channels are interleaved - LRLRLRLRLRLRLRLRLRLRLR - audioBuffer[frame << 1] audioBuffer[(frame << 1) + 1]
- */
-int16_t codecBuffer[BUFFER_SIZE]; // x samples X 2 channels (interleaved)
+// /**
+//  * @brief Audio Buffer - x samples X 2 channels = 2 * x samples
+//  * @note Channels are interleaved - LRLRLRLRLRLRLRLRLRLRLR - audioBuffer[frame << 1] audioBuffer[(frame << 1) + 1]
+//  */
+// int16_t codecBuffer[BUFFER_SIZE]; // x samples X 2 channels (interleaved)
+
+// x samples X 2 channels (interleaved). Aligned to a 32-byte cache line so each half can be cleaned exactly.
+int16_t codecBuffer[BUFFER_SIZE] __attribute__((aligned(32)));
 
 
 /** DSP Global Variables **/
@@ -234,6 +237,11 @@ static void audioBlockMeasured(int16_t *output, const int32_t samples)
 {
     const uint32_t t0 = DWT->CYCCNT;
     audioBlock(output, samples);
+
+    // Write the freshly computed samples from the D-cache to RAM, where the SAI DMA reads them.
+    // (No effect while codecBuffer is in DTCM, required if it ever lands in cached SRAM1.)
+    SCB_CleanDCache_by_Addr((uint32_t *)output, samples * 2 * (int32_t)sizeof(int16_t));
+
     const uint32_t cycles = DWT->CYCCNT - t0;          // unsigned subtraction handles wrap-around
 
     const float load = (float)cycles / (cyclesPerSample * (float)samples);
@@ -241,7 +249,6 @@ static void audioBlockMeasured(int16_t *output, const int32_t samples)
     if (load > audioLoadPeak)
         audioLoadPeak = load;
 }
-
 void BSP_AUDIO_OUT_HalfTransfer_CallBack(void)
 {
     audioBlockMeasured(codecBuffer, BUFFER_SIZE_DIV_4);
