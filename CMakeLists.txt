@@ -62,6 +62,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/Src/stereo_delay.c
         Core/Src/reverb.c
         Core/Src/multiLFO.c
+        Core/Src/LUTs.c
         Utilities/Fonts/FontChicagoFLF16.c
         Utilities/Fonts/FontChicagoFLF20.c
 
