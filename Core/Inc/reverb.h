@@ -12,8 +12,8 @@
 
 #include <stdint.h>
 
-#define AUDIO_BUF 16384
-#define DELAY_BUF 25090
+#define AUDIO_BUF 8977      // allpass lines: 1345 + 3936 + 996 (+33 gap) + 2667, last one ends at 6310 + 2667
+#define DELAY_BUF 23047     // delay lines: 6249 + 4687 (+1 gap) + 6598 + 5512, last one ends at 17535 + 5512
 
 
 void reverb_Init(void);
