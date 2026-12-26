@@ -187,3 +187,23 @@ float filterbank_process(const filterbank_t *f, const float sample)
     }
     return sumOuts * ONEOVERBANDS;
 }
+
+
+/**
+ * Level of each band in the output, read from the resonator states.
+ * A ringing state-variable filter has its two states in quadrature with (nearly) equal
+ * amplitude, so s1^2 + s2^2 is its squared amplitude; dividing by (1 + g^2) undoes the
+ * frequency warping of the trapezoidal integrators.
+ * @param f instance of the filterbank
+ * @param levels output: squared amplitude of each band's contribution to the output
+ */
+void filterbank_levels(const filterbank_t *f, volatile float *levels)
+{
+    for (int i = 0; i < BANDS; i++)
+    {
+        const reson_t *res = &reson[i];
+        const float amp2 = (res->s1 * res->s1 + res->s2 * res->s2) / (1.0f + res->g * res->g);
+        const float w = lfo.output[i] * f->band_gains[i] * ONEOVERBANDS;   // same weighting as filterbank_process()
+        levels[i] = w * w * amp2;
+    }
+}

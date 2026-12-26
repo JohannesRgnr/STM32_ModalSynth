@@ -55,5 +55,6 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s);
 void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s);
 void filterbank_update(filterbank_t *f);
 float filterbank_process(const filterbank_t *f, float sample);
+void filterbank_levels(const filterbank_t *f, volatile float *levels);
 
 #endif //MODAL_SYNTH_FILTERBANK_H

@@ -69,6 +69,7 @@ volatile uint8_t freqJump = 1;      // set by the GUI on a new note: jump to fre
 static float logFreq;               // current (smoothed) pitch, as log(frequency)
 static float glideCoef;             // one-pole smoothing coefficient, per control block
 volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
+volatile float bandLevel[BANDS];        // written by the audio side once per block, read by the GUI (bars)
 
 /** CPU load measurement (DWT cycle counter) **/
 volatile float audioLoadAvg  = 0.f;     // smoothed audio load, 0..1 (1 = 100 % of the available time)
@@ -222,6 +223,9 @@ void AUDIO_Init()
         // increment smoothed values (lines)
         // freq.val += freq.inc;
     }
+
+    // Block level: band levels for the GUI bars (16 values, read from the resonator states)
+    filterbank_levels(&filterbank, bandLevel);
 }
 
 

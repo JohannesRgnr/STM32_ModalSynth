@@ -54,7 +54,14 @@ extern float delay_wet;
 extern float reverb_amount;
 extern float reverb_feedback;
 extern float reverb_time;
+
 extern volatile float materialTarget;
+
+extern volatile float bandLevel[BANDS];
+
+/** Bars: level range shown, in dB relative to one band at full output scale */
+#define BAR_DB_TOP      (-26.0f)    // level drawn as a full bar
+#define BAR_DB_RANGE    (60.0f)     // dB from a full bar down to an empty one
 
 static lv_obj_t * partial[BANDS];
 static lv_obj_t * morphCursor;
@@ -465,15 +472,6 @@ static void GUI_mainScreen()
 	lv_obj_add_flag(lfo_phase_label, LV_OBJ_FLAG_HIDDEN);
 }
 
-
-
-// static void GUI_lfoScreen()
-// {
-// 	scr_lfo = lv_obj_create(NULL);
-//
-// 	tabview_lfo = lv_tabview_create(scr_lfo);
-// 	create_tabview(tabview_lfo);
-// }
 
 
 static void GUI_effectsScreen()
@@ -996,7 +994,9 @@ void GUI_refreshPartials(lv_timer_t * timer)
 
 	for (int i = 0; i < BANDS; i++)
 	{
-		float amplitude = spectrum.amps[i] * lfo.output[i];
+		// level of what is actually ringing, on a dB scale: BAR_DB_TOP = full bar, BAR_DB_RANGE below = empty
+		const float db = 10.0f * log10f(bandLevel[i] + 1e-12f);    // bandLevel is a squared amplitude
+		const float amplitude = fminf(fmaxf((db - BAR_DB_TOP) / BAR_DB_RANGE + 1.0f, 0.0f), 1.0f);
 
 		const int32_t height = (int32_t)(maxPartialHeight * amplitude);
 		const int32_t xPos = (uint16_t)((spectrum.freqRatios[i] -1) * PARTIALSPACING + PARTIALSAREA_X);
