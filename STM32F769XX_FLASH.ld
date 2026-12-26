@@ -55,6 +55,8 @@ ENTRY(Reset_Handler)
 /* Specify the memory areas */
 MEMORY
 {
+ITCMRAM (xrw)  : ORIGIN = 0x00000010, LENGTH = 16K - 16   /* instruction TCM, zero wait state: only code marked .itcm_text
+                                                          (starts at 0x10 so no function sits at address 0 = NULL) */
 DTCMRAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 128K   /* tightly coupled, never cached: only what is marked .dtcm */
 RAM (xrw)      : ORIGIN = 0x20020000, LENGTH = 384K   /* SRAM1 + SRAM2, cached: everything else */
 FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 2048K
@@ -175,6 +177,18 @@ SECTIONS
   } >RAM AT> FLASH
 
   PROVIDE( __tdata_start = ADDR(.tdata) );
+    /* Code that runs from ITCM: linked at its ITCM address, stored in flash after the data,
+     * copied to ITCM at startup by ITCM_Init() in main.c (like .data is copied to RAM). */
+    _siitcm = LOADADDR(.itcm_text);
+    .itcm_text :
+    {
+      . = ALIGN(4);
+      _sitcm = .;
+      *(.itcm_text)
+      *(.itcm_text*)
+      . = ALIGN(4);
+      _eitcm = .;
+    } >ITCMRAM AT> FLASH
   PROVIDE( __tdata_size = __tdata_end - __tdata_start );
 
   PROVIDE( __data_start = ADDR(.data) );

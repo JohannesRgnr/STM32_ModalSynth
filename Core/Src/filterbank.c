@@ -15,6 +15,7 @@
 #include "filters.h"
 #include "help_func.h"
 #include "multiLFO.h"
+#include "memsections.h"
 
 extern lfo_t lfo;
 
@@ -137,7 +138,7 @@ void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s)
  * Update the filters of the filterbank according to new frequency and decay inputs
  * @param f instance of the filterbank
  */
-void filterbank_update(filterbank_t *f)
+ITCM_CODE void filterbank_update(filterbank_t *f)
 {
     const float r = expf(-f->decay);   // damping of the fundamental (ratio 1)
 
@@ -176,7 +177,7 @@ void filterbank_update(filterbank_t *f)
  * @param sample sample to process
  * @return processed sample
  */
-float filterbank_process(const filterbank_t *f, const float sample)
+ITCM_CODE float filterbank_process(const filterbank_t *f, const float sample)
 {
     float sumOuts = 0.0f;
 
@@ -197,7 +198,7 @@ float filterbank_process(const filterbank_t *f, const float sample)
  * @param f instance of the filterbank
  * @param levels output: squared amplitude of each band's contribution to the output
  */
-void filterbank_levels(const filterbank_t *f, volatile float *levels)
+ITCM_CODE void filterbank_levels(const filterbank_t *f, volatile float *levels)
 {
     for (int i = 0; i < BANDS; i++)
     {

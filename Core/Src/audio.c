@@ -22,6 +22,7 @@
 #include "reverb.h"
 #include "spectra.h"
 #include "stereo_delay.h"
+#include "memsections.h"
 
 
 #define DELAY_FX 1
@@ -88,7 +89,7 @@ static void CycleCounter_Init(void)
 /**
  * @brief Control-rate update: glide pitch towards freq.dst, then recompute the filter coefficients
  */
-static void controlUpdate(void)
+ITCM_CODE static void controlUpdate(void)
 {
     const float target = logf(freq.dst);
 
@@ -143,7 +144,7 @@ void AUDIO_Init()
 #endif
 }
 
- void audioBlock(int16_t *output, const int32_t samples)
+ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
 {
     // freq.inc = (freq.dst - freq.val) * (float)samples * TS;
 
@@ -242,7 +243,7 @@ void AUDIO_Init()
 /**
  * @brief Run one audio block and measure how much of the available time it used
  */
-static void audioBlockMeasured(int16_t *output, const int32_t samples)
+ITCM_CODE __attribute__((noinline)) static void audioBlockMeasured(int16_t *output, const int32_t samples)
 {
     const uint32_t t0 = DWT->CYCCNT;
     audioBlock(output, samples);

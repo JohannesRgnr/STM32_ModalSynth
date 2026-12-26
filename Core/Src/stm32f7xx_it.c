@@ -111,7 +111,11 @@ void HardFault_Handler(void)
 void MemManage_Handler(void)
 {
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
-
+  /* Which access faulted? Inspect these in the debugger. */
+  volatile uint32_t cfsr  = SCB->CFSR;    // bit 1 (DACCVIOL) = data access violation, bit 7 (MMARVALID) = mmfar is valid
+  volatile uint32_t mmfar = SCB->MMFAR;   // the address that was written
+  (void)cfsr;
+  (void)mmfar;
   /* USER CODE END MemoryManagement_IRQn 0 */
   while (1)
   {

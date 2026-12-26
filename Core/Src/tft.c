@@ -332,7 +332,15 @@ void LCD_SetUpdateRegion(int idx)
 static void LTDC_Init(void)
 {
 	/* DeInit */
-	HAL_LTDC_DeInit(&hltdc_discovery);
+	// HAL_LTDC_DeInit(&hltdc_discovery);
+	// Never had any effect: it ran with Instance == NULL (set further down), so it only
+	// wrote to address 0 + register offsets, i.e. into ITCM. A real de-init here breaks
+	// the display, so it stays out.
+
+	// HAL_LTDC_DeInit() used to run here with Instance == NULL: it wrote into ITCM (address 0 + offsets),
+	// and its wait loop always ran into its 100 ms timeout. That accidental pause is what the panel
+	// needs after BSP_LCD_Reset() before being configured, so it is kept, explicitly.
+	HAL_Delay(100);
 
 	/* LTDC Config */
 	/* Timing and polarity */

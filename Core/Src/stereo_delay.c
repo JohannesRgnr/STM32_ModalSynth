@@ -10,6 +10,7 @@
 #include "../Inc/stereo_delay.h"
 #include "filters.h"
 #include "help_func.h"
+#include "memsections.h"
 
 static float		delaylineL[DELAY_BUFF_SIZE];
 static float		delaylineR[DELAY_BUFF_SIZE];
@@ -63,24 +64,24 @@ static float Delay_readBufferR(uint32_t delay)
 	return delaylineR[readPointer & mask];
 }
 
-static void DelayInt16_writeBufferL(float value)
+ITCM_CODE static void DelayInt16_writeBufferL(float value)
 {
 	*(delaylineInt16L + (++writePointerL & mask)) = (int16_t)(32767.0f * value);
 }
 
-static void DelayInt16_writeBufferR(float value)
+ITCM_CODE static void DelayInt16_writeBufferR(float value)
 {
 	*(delaylineInt16R + (++writePointerR & mask)) = (int16_t)(32767.0f * value);
 }
 
 
-static float DelayInt16_readBufferL(uint32_t delay)
+ITCM_CODE static float DelayInt16_readBufferL(uint32_t delay)
 {
 	uint32_t readPointer = (writePointerL - delay);
 	return ONEOVER16BITS * (float)delaylineInt16L[readPointer & mask];
 }
 
-static float DelayInt16_readBufferR(uint32_t delay)
+ITCM_CODE static float DelayInt16_readBufferR(uint32_t delay)
 {
 	uint32_t readPointer = (writePointerR - delay);
 	return ONEOVER16BITS * (float)delaylineInt16R[readPointer & mask];
@@ -123,7 +124,7 @@ void Delay_process(float inputSample, uint32_t delay, float *delayLOut, float *d
  * @param delayLOut
  * @param delayROut
  */
-void DelayInt16_process(float inputSample, uint32_t delay, float *delayLOut, float *delayROut)
+ITCM_CODE void DelayInt16_process(float inputSample, uint32_t delay, float *delayLOut, float *delayROut)
 {
 	/***************************** read from delay line *******************************/
 	// Without interpolation.. delay time truncated to integer samples

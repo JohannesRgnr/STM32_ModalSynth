@@ -11,6 +11,7 @@
 
 #include "filters.h"
 #include "help_func.h"
+#include "memsections.h"
 
 /* Private (static) functions of this file */
 static float allpass(int32_t location, int32_t *writePos, float input, int32_t delaySamps, float gain); // Tom's code
@@ -69,7 +70,7 @@ void reverb_Init(void) // Tom's code
 
 
 /* adapted from Tom Erbe's Dattorro reverb implementation */
-void reverb_process(float in, float* reverbLout, float* reverbRout)
+ITCM_CODE void reverb_process(float in, float* reverbLout, float* reverbRout)
 {
     float sampData;
     float outL, outR;
@@ -130,7 +131,7 @@ void reverb_process(float in, float* reverbLout, float* reverbRout)
 
 
 // allpass filter, non-interpolating
-static float allpass(int32_t location, int32_t* writePos, float input, int32_t delaySamps, float gain) // Tom's code
+ITCM_CODE static float allpass(int32_t location, int32_t* writePos, float input, int32_t delaySamps, float gain) // Tom's code
 {
     float readOut, writeIn;
     int32_t readPos;
@@ -155,7 +156,7 @@ static float allpass(int32_t location, int32_t* writePos, float input, int32_t d
 }
 
 
-static void delay_write(int32_t location, int32_t delSize, int32_t* wPos, float input) // Tom's code
+ITCM_CODE static void delay_write(int32_t location, int32_t delSize, int32_t* wPos, float input) // Tom's code
 {
     int32_t writePos;
 
@@ -170,7 +171,7 @@ static void delay_write(int32_t location, int32_t delSize, int32_t* wPos, float 
 }
 
 
-static float delay_read_linear(int32_t location, int32_t delSize, int32_t wPos, float time) // Tom's code
+ITCM_CODE static float delay_read_linear(int32_t location, int32_t delSize, int32_t wPos, float time) // Tom's code
 {
     float timeSamps, rPosF, rFractF, rOut;
     int32_t rPos, rPosP1;

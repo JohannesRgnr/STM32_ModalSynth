@@ -93,6 +93,23 @@ static void CPU_CACHE_Enable(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 char* intro_string = "Entering main application... \r\n";
+
+
+/**
+  * @brief  Copy the code marked ITCM_CODE from flash to ITCM (see the .itcm_text section in the linker script).
+  *         Must run before any of that code is called: first thing in main().
+  */
+static void ITCM_Init(void)
+{
+    extern uint32_t _siitcm, _sitcm, _eitcm;     // from the linker script: load address, start, end
+    const uint32_t *src = &_siitcm;
+    uint32_t *dst = &_sitcm;
+    while (dst < &_eitcm)
+        *dst++ = *src++;
+    __DSB();    // make sure all writes are done...
+    __ISB();    // ...and the pipeline refetches, before any of this code runs
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -101,6 +118,9 @@ char* intro_string = "Entering main application... \r\n";
   */
 int main(void)
 {
+    /* Copy the audio code to ITCM before anything can call it */
+    ITCM_Init();
+
     /* Configure the MPU attributes */
     MPU_Config();
 
@@ -309,6 +329,39 @@ static void MPU_Config(void)
   MPU_InitStruct.SubRegionDisable = 0x0;
   MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
 
+  HAL_MPU_ConfigRegion(&MPU_InitStruct);
+
+    /* ITCM: read-only and executable, once ITCM_Init() has copied the code there.
+   * A stray write (typically through a NULL pointer) now raises a MemManage fault
+   * at the guilty instruction, instead of silently corrupting the audio code. */
+  MPU_InitStruct.Enable = MPU_REGION_ENABLE;
+  MPU_InitStruct.BaseAddress = 0x00000000;
+  MPU_InitStruct.Size = MPU_REGION_SIZE_16KB;
+  MPU_InitStruct.AccessPermission = MPU_REGION_PRIV_RO_URO;
+  MPU_InitStruct.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
+  MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
+  MPU_InitStruct.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+  MPU_InitStruct.Number = MPU_REGION_NUMBER3;
+  MPU_InitStruct.TypeExtField = MPU_TEX_LEVEL1;          // normal memory, non-cacheable
+  MPU_InitStruct.SubRegionDisable = 0x00;
+  MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_ENABLE;
+
+    /* ITCM: read-only and executable, once ITCM_Init() has copied the code there.
+     * A stray write (typically through a NULL pointer) now raises a MemManage fault
+     * at the guilty instruction, instead of silently corrupting the audio code. */
+    MPU_InitStruct.Enable = MPU_REGION_ENABLE;
+    MPU_InitStruct.BaseAddress = 0x00000000;
+    MPU_InitStruct.Size = MPU_REGION_SIZE_16KB;
+    MPU_InitStruct.AccessPermission = MPU_REGION_PRIV_RO_URO;
+    MPU_InitStruct.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
+    MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
+    MPU_InitStruct.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+    MPU_InitStruct.Number = MPU_REGION_NUMBER3;
+    MPU_InitStruct.TypeExtField = MPU_TEX_LEVEL1;          // normal memory, non-cacheable
+    MPU_InitStruct.SubRegionDisable = 0x00;
+    MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_ENABLE;
+
+    HAL_MPU_ConfigRegion(&MPU_InitStruct);
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
 
   /* Enable the MPU */
