@@ -66,7 +66,7 @@ void touchpad_init(void)
 	lv_indev_t * indev = lv_indev_create();
 	lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
 	lv_indev_set_read_cb(indev, GUI_TSProcess);
-	lv_timer_set_period(lv_indev_get_read_timer(indev), 10);
+	lv_timer_set_period(lv_indev_get_read_timer(indev), 5);
 }
 
 

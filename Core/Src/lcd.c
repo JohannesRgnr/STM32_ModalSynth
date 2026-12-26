@@ -17,7 +17,7 @@
 #include "spectra.h"
 #include "stm32f769i_discovery_audio.h"
 #include "touchpad.h"
-#include "touchscreen.h"
+// #include "touchscreen.h"
 
 static void GUI_mainScreen();
 static void GUI_effectsScreen();
@@ -92,7 +92,7 @@ static lv_style_t style_arc_indicator;
 
 lv_obj_t * trigArea;
 
-TS_StateTypeDef  TS_State;
+// TS_StateTypeDef  TS_State;
 
 int32_t maxPartialHeight = BIGPARTIALHEIGHT;
 int32_t trigAreaHeight = TRIGGERAREAHEIGHT;

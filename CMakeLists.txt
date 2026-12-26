@@ -53,7 +53,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         Core/Src/lcd.c
         Core/Src/usart.c
         Core/Src/filters.c
-        Core/Src/touchscreen.c
+#        Core/Src/touchscreen.c
         Core/Src/exciter.c
         Core/Src/noise.c
         Core/Src/filterbank.c

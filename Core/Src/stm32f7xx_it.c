@@ -24,7 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "stm32f7xx_hal.h"
 #include "stm32f7xx.h"
-#include "touchscreen.h"
+// #include "touchscreen.h"
 #ifdef USE_RTOS_SYSTICK
 #include <cmsis_os.h>
 #endif

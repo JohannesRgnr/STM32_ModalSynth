@@ -42,7 +42,7 @@
 #include "stm32f769i_discovery.h"
 #include "audio.h"
 #include "lcd.h"
-#include "touchscreen.h"
+// #include "touchscreen.h"
 #include "usart.h"
 #include "usr_btn.h"
 
