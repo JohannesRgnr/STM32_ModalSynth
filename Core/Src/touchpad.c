@@ -102,7 +102,7 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
 				GUI_triggerArea(data->point.x, data->point.y, wasTouched, data);
 			}
 			// if inside partials area
-			else if (active_tab < 2 && data->point.y > 80 && data->point.y < 235)
+			else if (active_tab < 2 && data->point.y > 80 && data->point.y < 222)
 			{
 				GUI_MorphArea(data->point.x);
 			}

@@ -37,6 +37,7 @@ static void rvb_time_event_cb(lv_event_t * event);
 static void rvb_fbk_event_cb(lv_event_t * event);
 static void rvb_amount_event_cb(lv_event_t * event);
 static void volume_event_cb(lv_event_t * event);
+static void material_event_cb(lv_event_t * event);
 static void create_tabview(lv_obj_t * tabview);
 
 extern spectrum_t spectrum;
@@ -53,6 +54,7 @@ extern float delay_wet;
 extern float reverb_amount;
 extern float reverb_feedback;
 extern float reverb_time;
+extern volatile float materialTarget;
 
 static lv_obj_t * partial[BANDS];
 static lv_obj_t * morphCursor;
@@ -78,6 +80,10 @@ lv_obj_t * lfo_phase_arc;
 lv_obj_t * lfo_speed_label;
 lv_obj_t * lfo_amp_label;
 lv_obj_t * lfo_phase_label;
+
+lv_obj_t * material_slider;
+lv_obj_t * material_glass_label;
+lv_obj_t * material_wood_label;
 
 uint8_t active_tab;
 uint8_t active_presetA, active_presetB;
@@ -252,6 +258,31 @@ static void GUI_mainScreen()
 	lv_obj_add_event_cb(spectrum_a, spectrum_a_event_cb, LV_EVENT_VALUE_CHANGED, lv_dropdown_get_selected);
 	lv_obj_add_event_cb(spectrum_b, spectrum_b_event_cb, LV_EVENT_VALUE_CHANGED, lv_dropdown_get_selected);
 
+	/**************************** Material slider ****************************/
+	// below the morph touch zone (y < 235) and above the trigger area (y > 280)
+	material_slider = lv_slider_create(scr_main);
+	lv_obj_set_pos(material_slider, 300, 237);
+	lv_obj_set_size(material_slider, 200, 8);
+	lv_slider_set_range(material_slider, -100, 100);
+	lv_slider_set_mode(material_slider, LV_SLIDER_MODE_SYMMETRICAL);   // indicator grows from the centre
+	lv_slider_set_value(material_slider, 0, LV_ANIM_OFF);
+	lv_obj_set_ext_click_area(material_slider, 14);                     // easier to grab with a finger
+	lv_obj_set_style_bg_color(material_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(material_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(material_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(material_slider, material_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	material_glass_label = lv_label_create(scr_main);
+	lv_label_set_text(material_glass_label, "glass");
+	lv_obj_set_style_text_font(material_glass_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(material_glass_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(material_glass_label, material_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	material_wood_label = lv_label_create(scr_main);
+	lv_label_set_text(material_wood_label, "wood");
+	lv_obj_set_style_text_font(material_wood_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(material_wood_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(material_wood_label, material_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
 
 	/**************************** LFO slider ****************************/
 	// // specify styles
@@ -669,6 +700,10 @@ static void tabview_event_cb(lv_event_t * event)
 		lv_obj_clear_flag(spectrum_a, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_clear_flag(spectrum_b, LV_OBJ_FLAG_HIDDEN);
 
+		lv_obj_clear_flag(material_slider, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_clear_flag(material_glass_label, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_clear_flag(material_wood_label, LV_OBJ_FLAG_HIDDEN);
+
 		lv_tabview_set_active(tabview_main, 0, LV_ANIM_OFF);
 		lv_tabview_set_active(tabview_effects, 0, LV_ANIM_OFF);
 		lv_tabview_set_active(tabview_settings, 0, LV_ANIM_OFF);
@@ -686,6 +721,11 @@ static void tabview_event_cb(lv_event_t * event)
 		lv_obj_add_flag(spectrum_b_label, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_add_flag(spectrum_a, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_add_flag(spectrum_b, LV_OBJ_FLAG_HIDDEN);
+
+		lv_obj_add_flag(material_slider, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_add_flag(material_glass_label, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_add_flag(material_wood_label, LV_OBJ_FLAG_HIDDEN);
+
 		lv_obj_clear_flag(lfo_speed_arc, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_clear_flag(lfo_amp_arc, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_clear_flag(lfo_phase_arc, LV_OBJ_FLAG_HIDDEN);
@@ -906,6 +946,12 @@ static void volume_event_cb(lv_event_t * event)
 
 }
 
+
+static void material_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	materialTarget = (float)lv_slider_get_value(slider) / 100.0f;   // -1 (glass) .. +1 (wood): the audio side smooths it
+}
 
 void GUI_refreshMorphCursor(float x)
 {

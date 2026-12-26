@@ -25,8 +25,10 @@ typedef struct
     float previousFreq;
     float decay;
     float previousDecay;
+    float material;                 // damping vs. frequency: -1 = all partials ring equally long, 0 = constant Q, +1 = highs die much faster
     float band_gains[BANDS];
     float band_freqratios[BANDS];
+    float band_logratios[BANDS];    // logf(band_freqratios), computed when a spectrum is loaded
     float bp[BANDS];
 }	filterbank_t;
 

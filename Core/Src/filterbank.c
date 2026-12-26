@@ -110,6 +110,8 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s)
     f->decay = 8.0f;
     f->previousDecay = f->decay;
 
+    f->material = 0.0f;             // 0 = constant Q (original behaviour)
+
     filterbank_spectrumLoad(f, s);
     filterbank_update(f);
 }
@@ -126,6 +128,7 @@ void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s)
     {
         f->band_freqratios[i] = s->freqRatios[i];
         f->band_gains[i] = s->amps[i];
+        f->band_logratios[i] = logf(fmaxf(s->freqRatios[i], 0.001f));   // guard against log(0)
     }
 }
 
@@ -134,34 +137,21 @@ void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s)
  * Update the filters of the filterbank according to new frequency and decay inputs
  * @param f instance of the filterbank
  */
-// void filterbank_update(filterbank_t *f)
-// {
-//     const float r = expf(-f->decay);   // same damping for all bands: compute once
-//     for (int i = 0; i < BANDS; i++)
-//     {
-//         // reson[i].r = 1.0f / expf(f->decay);
-//         reson[i].r = r;
-//         if ( f->freq * f->band_freqratios[i] < 0.45f * FS) // safe NYQUIST limit
-//         {
-//             reson[i].g = freq_to_g(f->freq * f->band_freqratios[i]);
-//         }
-//         else
-//         {
-//             reson[i].g  = 0.f;
-//         }
-//     }
-// }
 void filterbank_update(filterbank_t *f)
 {
-    const float r = expf(-f->decay);   // same damping for all bands: compute once
-    const float k = 2.0f * r;
+    const float r = expf(-f->decay);   // damping of the fundamental (ratio 1)
 
     for (int i = 0; i < BANDS; i++)
     {
         reson_t *res = &reson[i];
         const float bandFreq = f->freq * f->band_freqratios[i];
 
-        res->r = r;
+        // frequency-dependent damping: r_i = r * ratio_i ^ material
+        // (pow written as exp(material * log(ratio)), the log being precomputed per spectrum)
+        const float rBand = fminf(r * expf(f->material * f->band_logratios[i]), 1.0f);
+        const float k = 2.0f * rBand;
+
+        res->r = rBand;
         if (bandFreq < 0.45f * FS) // safe NYQUIST limit
         {
             const float g = freq_to_g(bandFreq);

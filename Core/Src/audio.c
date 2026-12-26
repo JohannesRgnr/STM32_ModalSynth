@@ -68,6 +68,7 @@ float lfo_phaseShift = 0.1f;
 volatile uint8_t freqJump = 1;      // set by the GUI on a new note: jump to freq.dst instead of gliding
 static float logFreq;               // current (smoothed) pitch, as log(frequency)
 static float glideCoef;             // one-pole smoothing coefficient, per control block
+volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
 
 /** CPU load measurement (DWT cycle counter) **/
 volatile float audioLoadAvg  = 0.f;     // smoothed audio load, 0..1 (1 = 100 % of the available time)
@@ -102,6 +103,8 @@ static void controlUpdate(void)
 
     freq.val = expf(logFreq);
     filterbank.freq = freq.val;
+    // material: smoothed with the same time constant as the glide, so the same coefficient
+    filterbank.material += (materialTarget - filterbank.material) * glideCoef;
     filterbank_update(&filterbank);
 }
 
