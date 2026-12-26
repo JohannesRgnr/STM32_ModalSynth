@@ -15,6 +15,7 @@
 #include "help_func.h"
 #include "multiLFO.h"
 #include "spectra.h"
+#include "consts.h"
 #include "stm32f769i_discovery_audio.h"
 #include "touchpad.h"
 // #include "touchscreen.h"
@@ -63,7 +64,16 @@ extern volatile float bandLevel[BANDS];
 #define BAR_DB_TOP      (-26.0f)    // level drawn as a full bar
 #define BAR_DB_RANGE    (60.0f)     // dB from a full bar down to an empty one
 
-static lv_obj_t * partial[BANDS];
+/** Outline: level a band is expected to reach on a strike, for the current exciter.
+ *  A resonator struck by the noise burst rings with a mean squared amplitude of about
+ *  STRIKE_K * f^2 per unit band gain (simulated for: noise 0.5, 4 kHz one-pole lowpass,
+ *  burst 0.7 * envelope^2 over 20 ms). Update STRIKE_K if the exciter changes. */
+#define STRIKE_K        7.0e-8f
+#define NOISE_LP_A      0.565f      // pole of the exciter's noise lowpass (noise.c)
+
+extern line_t freq;                 // current (smoothed) fundamental, written by the audio side
+
+// static lv_obj_t * partial[BANDS];
 static lv_obj_t * morphCursor;
 
 lv_obj_t * scr_main;
@@ -96,7 +106,7 @@ uint8_t active_tab;
 uint8_t active_presetA, active_presetB;
 
 
-static lv_style_t partials_style;
+// static lv_style_t partials_style;
 static lv_style_t trigArea_style;
 static lv_style_t style_arc_bg;
 static lv_style_t style_arc_indicator;
@@ -151,6 +161,67 @@ void GUI_Init()
 }
 
 
+/************* Partials display: one object, all bars drawn in one callback ************/
+#define BAR_WIDTH       12
+
+static lv_obj_t * partialsView;             // the single object that holds all bars
+static int32_t barX[BANDS];                 // left edge of each bar, screen coordinates (-1 = not shown)
+static int32_t barSetH[BANDS];              // height of the outline: the spectrum as set
+static int32_t barLevelH[BANDS];            // height of the fill: what is ringing now
+
+/**
+ * Draws all bars: a dim outline for the spectrum as set, a bright fill for the level.
+ * LVGL calls it only for the areas that were invalidated, and clips the drawing to them.
+ */
+static void partials_draw_cb(lv_event_t * e)
+{
+	lv_layer_t * layer = lv_event_get_layer(e);
+	const int32_t bottom = PARTIALSAREA_Y + maxPartialHeight;    // screen coordinates
+
+	lv_draw_rect_dsc_t outline;
+	lv_draw_rect_dsc_init(&outline);
+	outline.radius = 3;
+	outline.bg_color = lv_palette_darken(LV_PALETTE_GREY, 1);
+	outline.bg_opa = LV_OPA_10;
+	outline.border_color = lv_palette_darken(LV_PALETTE_GREY, 1);
+	outline.border_opa = LV_OPA_30;
+	outline.border_width = 1;
+
+	lv_draw_rect_dsc_t fill;
+	lv_draw_rect_dsc_init(&fill);
+	fill.radius = 3;
+	fill.bg_color = lv_palette_main(LV_PALETTE_LIGHT_BLUE);
+
+	for (int i = 0; i < BANDS; i++)
+	{
+		if (barX[i] < 0)
+			continue;
+
+		if (barSetH[i] > 0)
+		{
+			const lv_area_t a = { barX[i], bottom - barSetH[i], barX[i] + BAR_WIDTH - 1, bottom - 1 };
+			lv_draw_rect(layer, &outline, &a);
+		}
+		if (barLevelH[i] > 0)
+		{
+			fill.bg_opa = (lv_opa_t)(75 + (180 * barLevelH[i]) / maxPartialHeight);   // brighter when louder
+			const lv_area_t a = { barX[i], bottom - barLevelH[i], barX[i] + BAR_WIDTH - 1, bottom - 1 };
+			lv_draw_rect(layer, &fill, &a);
+		}
+	}
+}
+
+/** Asks LVGL to redraw one bar's column (nothing if the bar is not shown) */
+static void invalidate_bar(int32_t x)
+{
+	if (x < 0)
+		return;
+	const lv_area_t a = { x, PARTIALSAREA_Y, x + BAR_WIDTH - 1, PARTIALSAREA_Y + maxPartialHeight - 1 };
+	lv_obj_invalidate_area(partialsView, &a);
+}
+
+
+
 static void GUI_mainScreen()
 {
 	/************* Create main screen ************/
@@ -188,20 +259,16 @@ static void GUI_mainScreen()
 	lv_obj_set_style_radius(morphCursor, 0, 0);
 
 
-	/**************************** Init partials  ****************************/
-	// create style for all the partials
-
-	lv_style_init(&partials_style);
-	lv_style_set_bg_color(&partials_style, lv_palette_main(LV_PALETTE_LIGHT_BLUE));
-	lv_style_set_radius(&partials_style, 3);
-
+	/**************************** Partials view ****************************/
+	// one transparent object for all the bars, drawn by partials_draw_cb()
+	partialsView = lv_obj_create(scr_main);
+	lv_obj_remove_style_all(partialsView);                       // no background, border or padding
+	lv_obj_remove_flag(partialsView, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_set_pos(partialsView, PARTIALSAREA_X, PARTIALSAREA_Y);
+	lv_obj_set_size(partialsView, (int32_t)PARTIALSAREAWIDTH + BAR_WIDTH, maxPartialHeight);
+	lv_obj_add_event_cb(partialsView, partials_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 	for (int i = 0; i < BANDS; i++)
-	{
-		partial[i] = lv_obj_create(scr_main);
-		lv_obj_remove_flag(partial[i], LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CHECKABLE | LV_OBJ_FLAG_CLICKABLE);
-		lv_obj_add_style(partial[i], &partials_style, 0);
-		lv_obj_set_size(partial[i], 12, 0);
-	}
+		barX[i] = -1;                                            // nothing drawn yet
 
 	/**************************** Dropdown menus ****************************/
 	// create labels
@@ -960,72 +1027,50 @@ void GUI_refreshMorphCursor(float x)
 
 
 
-// void GUI_refreshPartials(lv_timer_t * timer)
-// {
-// 	for (int i = 0; i < BANDS; i++)
-// 	{
-// 		float amplitude = spectrum.amps[i] * lfo.output[i];
-//
-// 		const int32_t height = (int32_t)(maxPartialHeight * amplitude);
-// 		const int32_t xPos = (uint16_t)((spectrum.freqRatios[i] -1) * PARTIALSPACING + PARTIALSAREA_X);
-// 		const int32_t yPos = PARTIALSAREA_Y + (maxPartialHeight - height);
-// 		const int32_t opacity = 75 + 180.0f * amplitude; // opacity proportional to amplitude
-//
-// 		// display only if partial fits within the partials area
-// 		if (xPos < PARTIALSAREA_X + PARTIALSAREAWIDTH)
-// 		{
-// 			lv_obj_set_pos(partial[i], xPos, yPos);
-// 			lv_obj_set_height(partial[i], height);
-// 			lv_obj_set_style_opa(partial[i], opacity, 0);
-// 			lv_obj_remove_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
-// 		} else
-// 		{
-// 			lv_obj_add_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
-// 		}
-// 	}
-// }
+/** Expected squared amplitude of a band struck at frequency f, per unit band gain */
+static float strikeLevel(float f)
+{
+	// noise lowpass response |H|^2 at f: (1 - a)^2 / (1 + a^2 - 2a cos(2 pi f / fs))
+	const float a = NOISE_LP_A;
+	const float lp2 = (1.0f - a) * (1.0f - a) / (1.0f + a * a - 2.0f * a * cosf(2.0f * 3.14159265f * f / FS));
+	return STRIKE_K * f * f * lp2;
+}
+
+/** dB level (as a squared amplitude) to bar height, on the BAR_DB_TOP / BAR_DB_RANGE scale */
+static int32_t levelToHeight(float level2)
+{
+	const float db = 10.0f * log10f(level2 + 1e-12f);
+	const float h = fminf(fmaxf((db - BAR_DB_TOP) / BAR_DB_RANGE + 1.0f, 0.0f), 1.0f);
+	return (int32_t)(maxPartialHeight * h);
+}
+
 
 void GUI_refreshPartials(lv_timer_t * timer)
 {
-	// last values sent to LVGL: only touch a bar when something actually changed
-	static int32_t lastX[BANDS], lastY[BANDS], lastH[BANDS], lastOpa[BANDS];
-	static bool    lastHidden[BANDS];
-	static bool    initialised = false;
-
 	for (int i = 0; i < BANDS; i++)
 	{
-		// level of what is actually ringing, on a dB scale: BAR_DB_TOP = full bar, BAR_DB_RANGE below = empty
-		const float db = 10.0f * log10f(bandLevel[i] + 1e-12f);    // bandLevel is a squared amplitude
-		const float amplitude = fminf(fmaxf((db - BAR_DB_TOP) / BAR_DB_RANGE + 1.0f, 0.0f), 1.0f);
+		// position: only shown if the bar fits within the partials area
+		const int32_t x = (int32_t)((spectrum.freqRatios[i] - 1) * PARTIALSPACING + PARTIALSAREA_X);
+		const int32_t newX = (x < PARTIALSAREA_X + PARTIALSAREAWIDTH) ? x : -1;
 
-		const int32_t height = (int32_t)(maxPartialHeight * amplitude);
-		const int32_t xPos = (uint16_t)((spectrum.freqRatios[i] -1) * PARTIALSPACING + PARTIALSAREA_X);
-		const int32_t yPos = PARTIALSAREA_Y + (maxPartialHeight - height);
-		const int32_t opacity = 75 + 180.0f * amplitude; // opacity proportional to amplitude
+		// outline: the level this partial is expected to reach on a strike, on the same dB scale as the fill
+		const float f = freq.val * spectrum.freqRatios[i];
+		const float w = spectrum.amps[i] * ONEOVERBANDS;              // same weighting as the output (LFO left out)
+		const int32_t setH = (f < 0.45f * FS) ? levelToHeight(w * w * strikeLevel(f)) : 0;
 
-		// display only if partial fits within the partials area
-		if (xPos < PARTIALSAREA_X + PARTIALSAREAWIDTH)
+		// fill: what is actually ringing now
+		const int32_t levelH = levelToHeight(bandLevel[i]);
+
+		// redraw only the bars that changed: their old column and their new one
+		if (newX != barX[i] || setH != barSetH[i] || levelH != barLevelH[i])
 		{
-			if (!initialised || lastHidden[i] || xPos != lastX[i] || yPos != lastY[i]
-				|| height != lastH[i] || opacity != lastOpa[i])
-			{
-				lv_obj_set_pos(partial[i], xPos, yPos);
-				lv_obj_set_height(partial[i], height);
-				lv_obj_set_style_bg_opa(partial[i], (lv_opa_t)opacity, 0);       // no extra render layer,
-				lv_obj_set_style_border_opa(partial[i], (lv_opa_t)opacity, 0);   // unlike lv_obj_set_style_opa()
-				lv_obj_remove_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
-
-				lastX[i] = xPos;  lastY[i] = yPos;  lastH[i] = height;  lastOpa[i] = opacity;
-				lastHidden[i] = false;
-			}
-		}
-		else if (!initialised || !lastHidden[i])
-		{
-			lv_obj_add_flag(partial[i], LV_OBJ_FLAG_HIDDEN);
-			lastHidden[i] = true;
+			invalidate_bar(barX[i]);
+			barX[i] = newX;
+			barSetH[i] = setH;
+			barLevelH[i] = levelH;
+			invalidate_bar(barX[i]);
 		}
 	}
-	initialised = true;
 }
 
 
