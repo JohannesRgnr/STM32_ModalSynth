@@ -124,22 +124,24 @@ void Delay_process(float inputSample, uint32_t delay, float *delayLOut, float *d
  * @param delayLOut
  * @param delayROut
  */
-ITCM_CODE void DelayInt16_process(float inputSample, uint32_t delay, float *delayLOut, float *delayROut)
+ITCM_CODE void DelayInt16_process(float inputL, float inputR, uint32_t delay, float *delayLOut, float *delayROut)
 {
+	const float inputMono = 0.5f * (inputL + inputR);     // feeds the ping-pong lines (= the old mono input at spread 0)
+
 	/***************************** read from delay line *******************************/
 	// Without interpolation.. delay time truncated to integer samples
 	float delayedSampleL = SoftClip(SVF_LP_compute(&lp_L,DelayInt16_readBufferL(delay)));
 	float delayedSampleR = SoftClip(DelayInt16_readBufferR(delay));
 
 	/***************************** dry/wet mix and output *****************************/
-	float outputSampleL = Crossfade(inputSample, delayedSampleL, delay_wet);
-	float outputSampleR = Crossfade(inputSample, delayedSampleR, delay_wet);
+	float outputSampleL = Crossfade(inputL, delayedSampleL, delay_wet);
+	float outputSampleR = Crossfade(inputR, delayedSampleR, delay_wet);
 
 	*delayLOut = outputSampleL;
 	*delayROut = outputSampleR;
 
 	/**************************** write into delay line *******************************/
-	DelayInt16_writeBufferL(inputSample + delay_feedback * delayedSampleR);
+	DelayInt16_writeBufferL(inputMono + delay_feedback * delayedSampleR);
 	DelayInt16_writeBufferR(delay_feedback * delayedSampleL);
 }
 

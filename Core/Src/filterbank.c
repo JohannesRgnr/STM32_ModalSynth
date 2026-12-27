@@ -113,6 +113,7 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s)
 
     f->material = 0.0f;             // 0 = constant Q (original behaviour)
     f->tilt = 0.0f;                 // 0 = original strike levels
+    f->spread = 0.0f;               // 0 = mono (the original output)
 
     filterbank_spectrumLoad(f, s);
     filterbank_update(f);
@@ -158,6 +159,12 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
         // strike tilt: gain_i = amp_i * ratio_i ^ -tilt (tilt 1 cancels the "higher bands ring louder" law)
         f->band_effgains[i] = f->band_gains[i] * expf(-f->tilt * f->band_logratios[i]);
 
+        // stereo position p in [-1, 1]: sides alternate, width grows with the band index, band 0 stays centred
+        const float pattern = ((i & 1) ? 1.0f : -1.0f) * (float)i / (float)(BANDS - 1);
+        const float p = f->spread * pattern;
+        f->panL[i] = sqrtf(1.0f - p);   // equal power (panL^2 + panR^2 = 2): 1 / 1 at the centre,
+        f->panR[i] = sqrtf(1.0f + p);   // sqrt(2) / 0 when fully on one side
+
         if (bandFreq < 0.45f * FS) // safe NYQUIST limit
         {
             const float g = freq_to_g(bandFreq);
@@ -179,7 +186,7 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
 /**
  * Process one sample with the filterbank
  * @param f instance of the filterbank
- * @param sample sample to process
+ * @param sample input sample (the excitation)
  * @return processed sample
  */
 ITCM_CODE float filterbank_process(const filterbank_t *f, const float sample)
@@ -192,6 +199,28 @@ ITCM_CODE float filterbank_process(const filterbank_t *f, const float sample)
         sumOuts = sumOuts + lfo.output[i] * f->band_effgains[i] * SVF_BP_compute(&reson[i], sample);
     }
     return sumOuts * ONEOVERBANDS;
+}
+
+
+/**
+ * Process one sample with the filterbank, stereo output: each band is placed with its own pan gains
+ * @param f instance of the filterbank
+ * @param sample input sample (the excitation)
+ * @param outL, outR output samples
+ */
+ITCM_CODE void filterbank_process_stereo(const filterbank_t *f, const float sample, float *outL, float *outR)
+{
+    float sumL = 0.0f;
+    float sumR = 0.0f;
+
+    for (int i = 0; i < BANDS; i++)
+    {
+        const float y = lfo.output[i] * f->band_effgains[i] * SVF_BP_compute(&reson[i], sample);
+        sumL += y * f->panL[i];
+        sumR += y * f->panR[i];
+    }
+    *outL = sumL * ONEOVERBANDS;
+    *outR = sumR * ONEOVERBANDS;
 }
 
 

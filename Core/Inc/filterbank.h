@@ -27,8 +27,11 @@ typedef struct
     float previousDecay;
     float material;                 // damping vs. frequency: -1 = all partials ring equally long, 0 = constant Q, +1 = highs die much faster
     float tilt;                     // strike tilt: band gain * ratio^-tilt. 0 = original, +1 = strike-normalised (dark), -0.5 = brighter
+    float spread;                   // stereo width: 0 = all bands centred (mono), 1 = full width
     float band_gains[BANDS];        // spectrum amplitudes, as loaded
     float band_effgains[BANDS];     // band_gains with the tilt applied (computed by filterbank_update, used by the audio)
+    float panL[BANDS];              // per-band stereo gains, equal power, 1 at the centre (computed by filterbank_update)
+    float panR[BANDS];
     float band_freqratios[BANDS];
     float band_logratios[BANDS];    // logf(band_freqratios), computed when a spectrum is loaded
     float bp[BANDS];
@@ -57,6 +60,7 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s);
 void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s);
 void filterbank_update(filterbank_t *f);
 float filterbank_process(const filterbank_t *f, float sample);
+void filterbank_process_stereo(const filterbank_t *f, float sample, float *outL, float *outR);
 void filterbank_levels(const filterbank_t *f, volatile float *levels);
 
 #endif //MODAL_SYNTH_FILTERBANK_H

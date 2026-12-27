@@ -35,7 +35,7 @@ void 	DelayWet_set(float val);
 
 void Delay_init(void);
 void Delay_process(float x, uint32_t delay, float *delayLOut, float *delayROut);
-void DelayInt16_process(float x, uint32_t delay, float *delayLOut, float *delayROut);
+void DelayInt16_process(float inputL, float inputR, uint32_t delay, float *delayLOut, float *delayROut);
 
 // static void Delay_writeBufferL(float value);
 // static void Delay_writeBufferR(float value);

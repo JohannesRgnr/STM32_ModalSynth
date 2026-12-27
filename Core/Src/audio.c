@@ -71,6 +71,7 @@ static float logFreq;               // current (smoothed) pitch, as log(frequenc
 static float glideCoef;             // one-pole smoothing coefficient, per control block
 volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
 volatile float tiltTarget = 0.0f;       // written by the GUI: +1 (dark) .. -0.5 (bright)
+volatile float spreadTarget = 0.0f;     // written by the GUI: 0 (mono) .. 1 (full width)
 volatile float bandLevel[BANDS];        // written by the audio side once per block, read by the GUI (bars)
 
 /** CPU load measurement (DWT cycle counter) **/
@@ -109,6 +110,7 @@ ITCM_CODE static void controlUpdate(void)
     // material: smoothed with the same time constant as the glide, so the same coefficient
     filterbank.material += (materialTarget - filterbank.material) * glideCoef;
     filterbank.tilt     += (tiltTarget     - filterbank.tilt)     * glideCoef;
+    filterbank.spread   += (spreadTarget   - filterbank.spread)   * glideCoef;
     filterbank_update(&filterbank);
 }
 
@@ -179,19 +181,19 @@ ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
         // generate noise burst
         samp = samp * exciterAmp.val * exciterAmp.val;
 
-        // going through filterbank
-        // filterbank.freq = freq.val;
-        samp = filterbank_process(&filterbank, samp);
+        // going through filterbank: stereo, each band at its own position
+        float sampL, sampR;
+        filterbank_process_stereo(&filterbank, samp, &sampL, &sampR);
 
 
 #if DELAY_FX == 1
         // Apply delay effect
-        DelayInt16_process(samp, delay_time, &delayLOut, &delayROut);
+        DelayInt16_process(sampL, sampR, delay_time, &delayLOut, &delayROut);
 
 #else
 
-        delayLOut = 0.5*samp;
-        delayROut = 0.5*samp;
+        delayLOut = 0.5f * sampL;
+        delayROut = 0.5f * sampR;
 
 #endif
 

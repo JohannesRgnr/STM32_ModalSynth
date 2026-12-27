@@ -40,6 +40,7 @@ static void rvb_amount_event_cb(lv_event_t * event);
 static void volume_event_cb(lv_event_t * event);
 static void material_event_cb(lv_event_t * event);
 static void tilt_event_cb(lv_event_t * event);
+static void spread_event_cb(lv_event_t * event);
 static void show_main_controls(bool show);
 static void show_timbre_controls(bool show);
 static void show_lfo_controls(bool show);
@@ -63,6 +64,7 @@ extern float reverb_time;
 
 extern volatile float materialTarget;
 extern volatile float tiltTarget;
+extern volatile float spreadTarget;
 
 extern volatile float bandLevel[BANDS];
 
@@ -544,19 +546,6 @@ static void GUI_effectsScreen()
 	lv_obj_set_pos(trigAreaEffects, 20, 480 - TRIGGERAREAHEIGHT_SMALL);
 	lv_obj_set_size(trigAreaEffects, trigAreaWidth - 40, TRIGGERAREAHEIGHT_SMALL);
 
-	/* Draw line separating effects */
-	// lv_obj_t * middleLine = lv_line_create(scr_effects);
-	// static lv_point_precise_t line_points[] = { {200, 220}, {600, 220} };
-	// static lv_style_t style_line;
-	//
-	// lv_style_init(&style_line);
-	// lv_style_set_line_width(&style_line, 2);
-	// lv_style_set_line_color(&style_line, lv_palette_main(LV_PALETTE_GREY));
-	// lv_style_set_line_rounded(&style_line, true);
-	//
-	// lv_line_set_points(middleLine, line_points, 2);     /*Set the points*/
-	// lv_obj_add_style(middleLine, &style_line, 0);
-
 	lv_obj_t * delayArea = lv_obj_create(scr_effects);
 	lv_obj_add_style(delayArea, &trigArea_style, 0);
 	lv_obj_remove_flag(delayArea, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CHECKABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -698,7 +687,7 @@ static void GUI_settingsScreen()
 
 	lv_obj_t * volume_arc = lv_arc_create(scr_settings);
 	lv_obj_set_size(volume_arc, 160, 160);
-	lv_obj_align(volume_arc,LV_ALIGN_CENTER,0, 0);
+	lv_obj_align(volume_arc, LV_ALIGN_LEFT_MID, 60, TABRHEIGHT / 2);   // left, centred in the area below the tab bar
 	lv_arc_set_min_value(volume_arc, 0);
 	lv_arc_set_max_value(volume_arc, 100);
 	lv_arc_set_value(volume_arc, 80);
@@ -713,6 +702,36 @@ static void GUI_settingsScreen()
 	lv_obj_set_style_text_color(volume_label, lv_palette_lighten(LV_PALETTE_GREY, 2),0);
 
 	lv_obj_add_event_cb(volume_arc, volume_event_cb, LV_EVENT_VALUE_CHANGED, lv_arc_get_value);
+
+	/* stereo spread: 0 = all partials centred (mono), 100 = partials alternately left / right, full width */
+	lv_obj_t * spread_slider = lv_slider_create(scr_settings);
+	lv_obj_set_size(spread_slider, 280, 12);
+	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2);  // same height as the volume arc's centre
+	lv_slider_set_range(spread_slider, 0, 100);
+	lv_slider_set_value(spread_slider, 0, LV_ANIM_OFF);
+	lv_obj_set_ext_click_area(spread_slider, 14);
+	lv_obj_set_style_bg_color(spread_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(spread_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(spread_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(spread_slider, spread_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	lv_obj_t * spread_mono_label = lv_label_create(scr_settings);
+	lv_label_set_text(spread_mono_label, "mono");
+	lv_obj_set_style_text_font(spread_mono_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(spread_mono_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(spread_mono_label, spread_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	lv_obj_t * spread_wide_label = lv_label_create(scr_settings);
+	lv_label_set_text(spread_wide_label, "wide");
+	lv_obj_set_style_text_font(spread_wide_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(spread_wide_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(spread_wide_label, spread_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	lv_obj_t * spread_label = lv_label_create(scr_settings);
+	lv_label_set_text(spread_label, "spread");
+	lv_obj_set_style_text_font(spread_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(spread_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(spread_label, spread_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
 }
 
 
@@ -1013,6 +1032,12 @@ static void tilt_event_cb(lv_event_t * event)
 	const int32_t v = lv_slider_get_value(slider);          // -100 (dark) .. +100 (bright)
 	// left half: 0 .. +1 (strike-normalised, dark); right half: 0 .. -0.5 (brighter, limited: highs get loud)
 	tiltTarget = (v < 0) ? (float)(-v) / 100.0f : (float)(-v) / 200.0f;
+}
+
+static void spread_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	spreadTarget = (float)lv_slider_get_value(slider) / 100.0f;    // 0 (mono) .. 1 (full width)
 }
 
 /**
