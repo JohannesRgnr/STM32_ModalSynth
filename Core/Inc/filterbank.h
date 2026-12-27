@@ -30,8 +30,8 @@ typedef struct
     float spread;                   // stereo width: 0 = all bands centred (mono), 1 = full width
     float band_gains[BANDS];        // spectrum amplitudes, as loaded
     float band_effgains[BANDS];     // band_gains with the tilt applied (computed by filterbank_update, used by the audio)
-    float panL[BANDS];              // per-band stereo gains, equal power, 1 at the centre (computed by filterbank_update)
-    float panR[BANDS];
+    float gainL[BANDS];             // band_effgains * pan * ONEOVERBANDS, left / right (computed by filterbank_update,
+    float gainR[BANDS];             // used by filterbank_process_stereo)
     float band_freqratios[BANDS];
     float band_logratios[BANDS];    // logf(band_freqratios), computed when a spectrum is loaded
     float bp[BANDS];

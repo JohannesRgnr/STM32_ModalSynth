@@ -162,8 +162,11 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
         // stereo position p in [-1, 1]: sides alternate, width grows with the band index, band 0 stays centred
         const float pattern = ((i & 1) ? 1.0f : -1.0f) * (float)i / (float)(BANDS - 1);
         const float p = f->spread * pattern;
-        f->panL[i] = sqrtf(1.0f - p);   // equal power (panL^2 + panR^2 = 2): 1 / 1 at the centre,
-        f->panR[i] = sqrtf(1.0f + p);   // sqrt(2) / 0 when fully on one side
+        // equal-power pan (L^2 + R^2 = 2): 1 / 1 at the centre, sqrt(2) / 0 fully on one side,
+        // folded with the band gain and the output scaling, so the audio loop does one multiply per side
+        const float gOut = f->band_effgains[i] * ONEOVERBANDS;
+        f->gainL[i] = gOut * sqrtf(1.0f - p);
+        f->gainR[i] = gOut * sqrtf(1.0f + p);
 
         if (bandFreq < 0.45f * FS) // safe NYQUIST limit
         {
@@ -215,12 +218,12 @@ ITCM_CODE void filterbank_process_stereo(const filterbank_t *f, const float samp
 
     for (int i = 0; i < BANDS; i++)
     {
-        const float y = lfo.output[i] * f->band_effgains[i] * SVF_BP_compute(&reson[i], sample);
-        sumL += y * f->panL[i];
-        sumR += y * f->panR[i];
+        const float y = lfo.output[i] * SVF_BP_compute(&reson[i], sample);
+        sumL += y * f->gainL[i];
+        sumR += y * f->gainR[i];
     }
-    *outL = sumL * ONEOVERBANDS;
-    *outR = sumR * ONEOVERBANDS;
+    *outL = sumL;
+    *outR = sumR;
 }
 
 
