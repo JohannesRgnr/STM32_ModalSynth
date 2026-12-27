@@ -148,6 +148,8 @@ extern volatile float audioLoadAvg;
 extern volatile float audioLoadPeak;
 static lv_obj_t * cpuLoad_label;
 
+
+
 static void GUI_refreshCpuLoad(lv_timer_t * timer)
 {
 	const int avg  = (int)(100.0f * audioLoadAvg  + 0.5f);

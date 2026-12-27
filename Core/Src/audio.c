@@ -45,6 +45,11 @@ spectrum_t spectrum;
 DTCM_DATA filterbank_t filterbank;  // read every sample: DTCM (cleared in filterbank_init)
 DTCM_DATA lfo_t lfo;                // read and written every sample: DTCM (cleared in multiLFO_init)
 
+#if BANDS_TEST_32
+DTCM_DATA lfo_t lfo2;               // TEMPORARY 32-band test: LFO of the shadow bands
+static volatile float shadowSink;   // TEMPORARY: keeps the compiler from removing the shadow bands
+#endif
+
 /** Extern global variables **/
 extern uint32_t delay_time;
 extern float delay_feedback;
@@ -116,6 +121,11 @@ ITCM_CODE static void controlUpdate(void)
     filterbank.panRate = panRateTarget;
     filterbank_movePan(&filterbank, (float)CTRL_BLOCK / FS);
     filterbank_update(&filterbank);
+
+#if BANDS_TEST_32
+    filterbank_update(&filterbank);     // TEMPORARY: the coefficient work of the second 16 bands (same result)
+    filterbank_shadowSync();
+#endif
 }
 
 /**
@@ -136,7 +146,11 @@ void AUDIO_Init()
 
     filterbank_init(&filterbank, &spectrum);
     multiLFO_init(&lfo, 0.6f, 0.2f);
-    // freq.val = freq.dst = 0.f;
+
+#if BANDS_TEST_32
+    multiLFO_init(&lfo2, 0.6f, 0.2f);
+#endif
+
     freq.val = freq.dst = 110.f;
     freqJump = 1;
     glideCoef = 1.0f - expf(-(float)CTRL_BLOCK / (GLIDE_TIME * FS));
@@ -157,13 +171,11 @@ void AUDIO_Init()
 
 ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
 {
-    // freq.inc = (freq.dst - freq.val) * (float)samples * TS;
-
-    // lfo.freq = lfo_speed;
-    // lfo.amp = lfo_amp;
-    // lfo.phaseShift = lfo_phaseShift;
-
     multiLFO_setParams(&lfo, lfo_speed, lfo_amp, lfo_phaseShift);
+
+#if BANDS_TEST_32
+    multiLFO_setParams(&lfo2, lfo_speed, lfo_amp, lfo_phaseShift);
+#endif
 
     /*  *************************    Main Audio Loop     *****************************
      *  Filtered noise --> Quadratic Amplitude Enveloppe --> Filterbank --> Delay --> Reverb --> Softclip --> Output
@@ -185,12 +197,24 @@ ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
         // Process one sample of the multi LFO
         multiLFO_SineProcess(&lfo);
 
+#if BANDS_TEST_32
+        multiLFO_SineProcess(&lfo2);    // TEMPORARY: LFO of the shadow bands
+#endif
+
         // generate noise burst
         samp = samp * exciterAmp.val * exciterAmp.val;
 
         // going through filterbank: stereo, each band at its own position
         float sampL, sampR;
         filterbank_process_stereo(&filterbank, samp, &sampL, &sampR);
+
+#if BANDS_TEST_32
+        {
+            float shadowL, shadowR;     // TEMPORARY: the second 16 bands, output discarded
+            filterbank_process_shadow(&filterbank, samp, &shadowL, &shadowR);
+            shadowSink = shadowL + shadowR;
+        }
+#endif
 
 
 #if DELAY_FX == 1
@@ -238,6 +262,10 @@ ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
 
     // Block level: band levels for the GUI bars (16 values, read from the resonator states)
     filterbank_levels(&filterbank, bandLevel);
+
+#if BANDS_TEST_32
+    filterbank_levels(&filterbank, bandLevel);  // TEMPORARY: level readout of the second 16 bands
+#endif
 }
 
 

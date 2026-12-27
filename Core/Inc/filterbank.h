@@ -66,4 +66,11 @@ void filterbank_process_stereo(const filterbank_t *f, float sample, float *outL,
 void filterbank_levels(const filterbank_t *f, volatile float *levels);
 void filterbank_movePan(filterbank_t *f, float dt);
 
+/* ---- TEMPORARY 32-band cost test: a second, silent set of 16 bands ---- */
+#define BANDS_TEST_32   0       // 1 = run the shadow bands (measurement only), 0 = normal
+#if BANDS_TEST_32
+void filterbank_shadowSync(void);
+void filterbank_process_shadow(const filterbank_t *f, float sample, float *outL, float *outR);
+#endif
+
 #endif //MODAL_SYNTH_FILTERBANK_H

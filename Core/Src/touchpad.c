@@ -48,6 +48,8 @@ extern int32_t trigAreaTop;
 
 extern uint8_t active_tab;
 
+
+
 /**********************
  *      MACROS
  **********************/
@@ -92,6 +94,7 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
 			last_x = data->point.x;
 			last_y = data->point.y;
 			data->state = LV_INDEV_STATE_PR;
+
 
 			trigAreaTop = 480 - trigAreaHeight;
 

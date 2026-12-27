@@ -267,6 +267,36 @@ ITCM_CODE void filterbank_process_stereo(const filterbank_t *f, const float samp
 }
 
 
+#if BANDS_TEST_32
+/* ---- TEMPORARY 32-band cost test ----
+ * reson2[] = a second set of 16 resonators, driven like the real ones and with their own LFO (lfo2),
+ * so that the CPU does the work of 32 bands. Their output is discarded. */
+DTCM_DATA static reson_t reson2[BANDS];
+extern lfo_t lfo2;
+
+/** Copy the current coefficients (and states) into the shadow bands: keeps them stable, cost negligible */
+ITCM_CODE void filterbank_shadowSync(void)
+{
+    memcpy(reson2, reson, sizeof(reson2));
+}
+
+ITCM_CODE void filterbank_process_shadow(const filterbank_t *f, const float sample, float *outL, float *outR)
+{
+    float sumL = 0.0f;
+    float sumR = 0.0f;
+
+    for (int i = 0; i < BANDS; i++)
+    {
+        const float y = lfo2.output[i] * SVF_BP_compute(&reson2[i], sample);
+        sumL += y * f->gainL[i];
+        sumR += y * f->gainR[i];
+    }
+    *outL = sumL;
+    *outR = sumR;
+}
+#endif
+
+
 /**
  * Level of each band in the output, read from the resonator states.
  * A ringing state-variable filter has its two states in quadrature with (nearly) equal
