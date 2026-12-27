@@ -11,6 +11,8 @@
 
 #include "../Inc/lcd.h"
 
+#include <math.h>
+
 #include "filterbank.h"
 #include "help_func.h"
 #include "multiLFO.h"
@@ -41,6 +43,7 @@ static void volume_event_cb(lv_event_t * event);
 static void material_event_cb(lv_event_t * event);
 static void tilt_event_cb(lv_event_t * event);
 static void spread_event_cb(lv_event_t * event);
+static void motion_event_cb(lv_event_t * event);
 static void show_main_controls(bool show);
 static void show_timbre_controls(bool show);
 static void show_lfo_controls(bool show);
@@ -65,6 +68,7 @@ extern float reverb_time;
 extern volatile float materialTarget;
 extern volatile float tiltTarget;
 extern volatile float spreadTarget;
+extern volatile float panRateTarget;
 
 extern volatile float bandLevel[BANDS];
 
@@ -706,7 +710,7 @@ static void GUI_settingsScreen()
 	/* stereo spread: 0 = all partials centred (mono), 100 = partials alternately left / right, full width */
 	lv_obj_t * spread_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(spread_slider, 280, 12);
-	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2);  // same height as the volume arc's centre
+	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 - 40);  // upper row, 40 px above the volume arc's centre
 	lv_slider_set_range(spread_slider, 0, 100);
 	lv_slider_set_value(spread_slider, 0, LV_ANIM_OFF);
 	lv_obj_set_ext_click_area(spread_slider, 14);
@@ -732,6 +736,36 @@ static void GUI_settingsScreen()
 	lv_obj_set_style_text_font(spread_label, &lv_font_montserrat_20, 0);
 	lv_obj_set_style_text_color(spread_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
 	lv_obj_align_to(spread_label, spread_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
+
+	/* pan motion: 0 = still, then 0.02 .. 2 Hz (exponential); the partials turn around their positions */
+	lv_obj_t * motion_slider = lv_slider_create(scr_settings);
+	lv_obj_set_size(motion_slider, 280, 12);
+	lv_obj_align(motion_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 + 50);  // lower row
+	lv_slider_set_range(motion_slider, 0, 100);
+	lv_slider_set_value(motion_slider, 0, LV_ANIM_OFF);
+	lv_obj_set_ext_click_area(motion_slider, 14);
+	lv_obj_set_style_bg_color(motion_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(motion_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(motion_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(motion_slider, motion_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	lv_obj_t * motion_still_label = lv_label_create(scr_settings);
+	lv_label_set_text(motion_still_label, "still");
+	lv_obj_set_style_text_font(motion_still_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(motion_still_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(motion_still_label, motion_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	lv_obj_t * motion_fast_label = lv_label_create(scr_settings);
+	lv_label_set_text(motion_fast_label, "fast");
+	lv_obj_set_style_text_font(motion_fast_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(motion_fast_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(motion_fast_label, motion_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	lv_obj_t * motion_label = lv_label_create(scr_settings);
+	lv_label_set_text(motion_label, "motion");
+	lv_obj_set_style_text_font(motion_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(motion_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(motion_label, motion_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
 }
 
 
@@ -1038,6 +1072,14 @@ static void spread_event_cb(lv_event_t * event)
 {
 	lv_obj_t * slider = lv_event_get_target_obj(event);
 	spreadTarget = (float)lv_slider_get_value(slider) / 100.0f;    // 0 (mono) .. 1 (full width)
+}
+
+static void motion_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	const int32_t v = lv_slider_get_value(slider);                  // 0 .. 100
+	// 0 = still; 1 .. 100 -> 0.02 .. 2 Hz, exponential (equal steps = equal speed ratios)
+	panRateTarget = (v == 0) ? 0.0f : 0.02f * powf(100.0f, (float)v / 100.0f);
 }
 
 /**

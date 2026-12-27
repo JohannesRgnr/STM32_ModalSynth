@@ -17,6 +17,7 @@
 #include "help_func.h"
 #include "multiLFO.h"
 #include "memsections.h"
+#include "LUTs.h"
 
 extern lfo_t lfo;
 
@@ -120,6 +121,10 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s)
     f->tilt = 0.0f;                 // 0 = original strike levels
     f->spread = 0.0f;               // 0 = mono (the original output)
 
+    f->panRate = 0.0f;              // 0 = still
+
+    f->panPhase = 0x40000000u;      // a quarter turn: at rest, low partials right, high partials left
+
     filterbank_spectrumLoad(f, s);
     filterbank_update(f);
 }
@@ -138,6 +143,33 @@ void filterbank_spectrumLoad(filterbank_t *f, const spectrum_t *s)
         f->band_gains[i] = s->amps[i];
         f->band_logratios[i] = logf(fmaxf(s->freqRatios[i], 0.001f));   // guard against log(0)
     }
+}
+
+
+/** Phase lag between neighboring bands in the pan wave: half a turn spread over all bands */
+#define PAN_WAVE_STEP   (0x80000000u / BANDS)
+
+/**
+ * Sine of a uint32 phase (full range = one cycle), from the sine table with linear interpolation
+ */
+static inline float sine_u32(const uint32_t phase)
+{
+    const uint32_t idx  = phase >> 22;                                  // top 10 bits: 0..1023
+    const float    frac = (float)(phase & 0x3FFFFFu) * (1.0f / 4194304.0f);
+    return lut_sine[idx] + (lut_sine[idx + 1] - lut_sine[idx]) * frac;  // table has a guard point at [1024]
+}
+
+/**
+ * Turn the stereo positions of the bands (pan motion). Call once per control block, before filterbank_update.
+ * @param f instance of the filterbank
+ * @param dt time since the last call, in seconds
+ */
+ITCM_CODE void filterbank_movePan(filterbank_t *f, const float dt)
+{
+    if (f->panRate <= 0.0f)
+        return;                                                         // still: positions stay where they are
+
+    f->panPhase += (uint32_t)(f->panRate * dt * 4294967296.0f);        // phase step in uint32 units, wraps by itself
 }
 
 
@@ -164,9 +196,12 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
         // strike tilt: gain_i = amp_i * ratio_i ^ -tilt (tilt 1 cancels the "higher bands ring louder" law)
         f->band_effgains[i] = f->band_gains[i] * expf(-f->tilt * f->band_logratios[i]);
 
-        // stereo position p in [-1, 1]: sides alternate, width grows with the band index, band 0 stays centred
-        const float pattern = ((i & 1) ? 1.0f : -1.0f) * (float)i / (float)(BANDS - 1);
-        const float p = f->spread * pattern;
+
+        // stereo position p in [-1, 1]: a wave across the partials, band i lagging i * PAN_WAVE_STEP behind band 0.
+        // filterbank_movePan turns the wave, so the partials sweep left <-> right one after the other.
+        // Band 0 (the fundamental) always stays centred.
+        const float p = (i == 0) ? 0.0f
+                                 : f->spread * sine_u32(f->panPhase - (uint32_t)i * PAN_WAVE_STEP);
         // equal-power pan (L^2 + R^2 = 2): 1 / 1 at the centre, sqrt(2) / 0 fully on one side,
         // folded with the band gain and the output scaling, so the audio loop does one multiply per side
         const float gOut = f->band_effgains[i] * ONEOVERBANDS;

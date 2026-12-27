@@ -72,6 +72,7 @@ static float glideCoef;             // one-pole smoothing coefficient, per contr
 volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
 volatile float tiltTarget = 0.0f;       // written by the GUI: +1 (dark) .. -0.5 (bright)
 volatile float spreadTarget = 0.0f;     // written by the GUI: 0 (mono) .. 1 (full width)
+volatile float panRateTarget = 0.0f;    // written by the GUI: pan motion rate in Hz, 0 = still
 volatile float bandLevel[BANDS];        // written by the audio side once per block, read by the GUI (bars)
 
 /** CPU load measurement (DWT cycle counter) **/
@@ -111,6 +112,9 @@ ITCM_CODE static void controlUpdate(void)
     filterbank.material += (materialTarget - filterbank.material) * glideCoef;
     filterbank.tilt     += (tiltTarget     - filterbank.tilt)     * glideCoef;
     filterbank.spread   += (spreadTarget   - filterbank.spread)   * glideCoef;
+    // pan motion: no smoothing needed, the phases stay continuous when the rate changes
+    filterbank.panRate = panRateTarget;
+    filterbank_movePan(&filterbank, (float)CTRL_BLOCK / FS);
     filterbank_update(&filterbank);
 }
 

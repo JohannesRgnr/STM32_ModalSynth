@@ -28,6 +28,8 @@ typedef struct
     float material;                 // damping vs. frequency: -1 = all partials ring equally long, 0 = constant Q, +1 = highs die much faster
     float tilt;                     // strike tilt: band gain * ratio^-tilt. 0 = original, +1 = strike-normalised (dark), -0.5 = brighter
     float spread;                   // stereo width: 0 = all bands centred (mono), 1 = full width
+    float panRate;                  // pan motion rate in Hz (0 = still)
+    uint32_t panPhase;              // pan wave phase, full uint32 range = one turn (advanced by filterbank_movePan)
     float band_gains[BANDS];        // spectrum amplitudes, as loaded
     float band_effgains[BANDS];     // band_gains with the tilt applied (computed by filterbank_update, used by the audio)
     float gainL[BANDS];             // band_effgains * pan * ONEOVERBANDS, left / right (computed by filterbank_update,
@@ -62,5 +64,6 @@ void filterbank_update(filterbank_t *f);
 float filterbank_process(const filterbank_t *f, float sample);
 void filterbank_process_stereo(const filterbank_t *f, float sample, float *outL, float *outR);
 void filterbank_levels(const filterbank_t *f, volatile float *levels);
+void filterbank_movePan(filterbank_t *f, float dt);
 
 #endif //MODAL_SYNTH_FILTERBANK_H
