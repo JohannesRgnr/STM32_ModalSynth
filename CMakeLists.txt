@@ -120,6 +120,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         ${TINYUSB_SRC}/class/midi/midi_device.c
         ${TINYUSB_SRC}/portable/synopsys/dwc2/dcd_dwc2.c
         ${TINYUSB_SRC}/portable/synopsys/dwc2/dwc2_common.c
+        Core/Src/usb_midi.c
+        Core/Src/usb_descriptors.c
 )
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${TINYUSB_SRC})
 

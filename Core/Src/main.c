@@ -45,6 +45,7 @@
 // #include "touchscreen.h"
 #include "usart.h"
 #include "usr_btn.h"
+#include "usb_midi.h"
 
 #include "stm32f7xx.h"
 // #include "stm32f769i_discovery.h"
@@ -175,12 +176,16 @@ int main(void)
     /* Initialize the audio */
     AUDIO_Init();
 
+    /* USB MIDI device (OTG HS) */
+    USB_MIDI_Init();
+
     /* USER CODE END 2 */
 
     /* Infinite loop */
     while (1)
     {
       //  UserButton();
+        USB_MIDI_Task();     // USB stack + received MIDI
 
         lv_task_handler();
 

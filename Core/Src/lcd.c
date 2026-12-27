@@ -20,6 +20,7 @@
 #include "consts.h"
 #include "stm32f769i_discovery_audio.h"
 #include "touchpad.h"
+#include "usb_midi.h"     // midiRxCount (test counter)
 // #include "touchscreen.h"
 
 static void GUI_mainScreen();
@@ -155,7 +156,10 @@ static void GUI_refreshCpuLoad(lv_timer_t * timer)
 	const int avg  = (int)(100.0f * audioLoadAvg  + 0.5f);
 	const int peak = (int)(100.0f * audioLoadPeak + 0.5f);
 	audioLoadPeak = 0.0f;   // restart peak hold for the next period
-	lv_label_set_text_fmt(cpuLoad_label, "audio %d%%  peak %d%%", avg, peak);
+
+	char usb[8];
+	USB_MIDI_StatusText(usb, sizeof(usb));
+	lv_label_set_text_fmt(cpuLoad_label, "audio %d%%  peak %d%%   usb %s  midi %lu", avg, peak, usb, (unsigned long)midiRxCount);
 }
 
 static void GUI_cpuLoadInit(void)
