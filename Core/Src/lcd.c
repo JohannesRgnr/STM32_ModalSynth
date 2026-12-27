@@ -121,6 +121,18 @@ lv_obj_t * tilt_label;
 lv_obj_t * tilt_dark_label;
 lv_obj_t * tilt_bright_label;
 
+
+/* controls that MIDI CCs can move (see GUI_setControl) */
+static lv_obj_t * delay_time_arc;
+static lv_obj_t * delay_fbk_arc;
+static lv_obj_t * delay_drywet_arc;
+static lv_obj_t * rvb_time_arc;
+static lv_obj_t * rvb_fbk_arc;
+static lv_obj_t * rvb_drywet_arc;
+static lv_obj_t * volume_arc;
+static lv_obj_t * spread_slider;
+static lv_obj_t * motion_slider;
+
 uint8_t active_tab;
 uint8_t active_presetA, active_presetB;
 
@@ -540,14 +552,6 @@ static void GUI_effectsScreen()
 	tabview_effects = lv_tabview_create(scr_effects);
 	create_tabview(tabview_effects);
 
-	lv_obj_t * delay_time_arc;
-	lv_obj_t * delay_fbk_arc;
-	lv_obj_t * delay_drywet_arc;
-
-	lv_obj_t * rvb_time_arc;
-	lv_obj_t * rvb_fbk_arc;
-	lv_obj_t * rvb_drywet_arc;
-
 	/*Create trig area*/
 	lv_obj_t * trigAreaEffects = lv_obj_create(scr_effects);
 	lv_obj_add_style(trigAreaEffects, &trigArea_style, 0);
@@ -695,7 +699,7 @@ static void GUI_settingsScreen()
 	create_tabview(tabview_settings);
 
 
-	lv_obj_t * volume_arc = lv_arc_create(scr_settings);
+	volume_arc = lv_arc_create(scr_settings);
 	lv_obj_set_size(volume_arc, 160, 160);
 	lv_obj_align(volume_arc, LV_ALIGN_LEFT_MID, 60, TABRHEIGHT / 2);   // left, centred in the area below the tab bar
 	lv_arc_set_min_value(volume_arc, 0);
@@ -714,7 +718,7 @@ static void GUI_settingsScreen()
 	lv_obj_add_event_cb(volume_arc, volume_event_cb, LV_EVENT_VALUE_CHANGED, lv_arc_get_value);
 
 	/* stereo spread: 0 = all partials centred (mono), 100 = partials alternately left / right, full width */
-	lv_obj_t * spread_slider = lv_slider_create(scr_settings);
+	spread_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(spread_slider, 280, 12);
 	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 - 40);  // upper row, 40 px above the volume arc's centre
 	lv_slider_set_range(spread_slider, 0, 100);
@@ -744,7 +748,7 @@ static void GUI_settingsScreen()
 	lv_obj_align_to(spread_label, spread_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
 
 	/* pan motion: 0 = still, then 0.02 .. 2 Hz (exponential); the partials turn around their positions */
-	lv_obj_t * motion_slider = lv_slider_create(scr_settings);
+	motion_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(motion_slider, 280, 12);
 	lv_obj_align(motion_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 + 50);  // lower row
 	lv_slider_set_range(motion_slider, 0, 100);
@@ -1087,6 +1091,75 @@ static void motion_event_cb(lv_event_t * event)
 	// 0 = still; 1 .. 100 -> 0.02 .. 2 Hz, exponential (equal steps = equal speed ratios)
 	panRateTarget = (v == 0) ? 0.0f : 0.02f * powf(100.0f, (float)v / 100.0f);
 }
+
+
+/************* MIDI control changes ************/
+
+/**
+ * Move a slider or arc to a MIDI value and run its own callback, as if the user had moved it:
+ * the parameter, any label and the screen all follow, through the same code as a touch.
+ * Symmetric ranges (-max .. +max) have their centre at MIDI value 64.
+ */
+static void set_widget_from_midi(lv_obj_t * obj, uint8_t value)
+{
+	if (obj == NULL)
+		return;
+
+	const bool is_arc = lv_obj_check_type(obj, &lv_arc_class);
+	const int32_t min = is_arc ? lv_arc_get_min_value(obj) : lv_slider_get_min_value(obj);
+	const int32_t max = is_arc ? lv_arc_get_max_value(obj) : lv_slider_get_max_value(obj);
+
+	int32_t v;
+	if (min == -max)
+		v = ((int32_t)value - 64) * max / 63;                   // 0 -> -max, 64 -> 0, 127 -> +max
+	else
+		v = min + ((max - min) * (int32_t)value + 63) / 127;    // 0 -> min, 127 -> max, rounded
+	v = (v < min) ? min : (v > max) ? max : v;
+
+	if (is_arc)
+		lv_arc_set_value(obj, v);
+	else
+		lv_slider_set_value(obj, v, LV_ANIM_OFF);
+
+	lv_obj_send_event(obj, LV_EVENT_VALUE_CHANGED, NULL);      // runs the control's own callback
+}
+
+void GUI_setControl(gui_control_t control, uint8_t value)
+{
+	switch (control)
+	{
+		case GUI_CTRL_MORPH:
+		{
+			// no widget: the same as a finger in the partials area
+			const float xfade = (float)value / 127.0f;
+			spectrum_xfade(&spectrum, xfade);
+			filterbank_spectrumLoad(&filterbank, &spectrum);
+			GUI_refreshMorphCursor(xfade);
+			break;
+		}
+		case GUI_CTRL_DECAY:
+			// no widget: the same range as the height of a tap in the trigger area (5 short .. 10 long)
+			filterbank.decay = 5.0f + 5.0f * (float)value / 127.0f;
+			break;
+
+		case GUI_CTRL_VOLUME:     set_widget_from_midi(volume_arc, value);      break;
+		case GUI_CTRL_MATERIAL:   set_widget_from_midi(material_slider, value); break;
+		case GUI_CTRL_TILT:       set_widget_from_midi(tilt_slider, value);     break;
+		case GUI_CTRL_SPREAD:     set_widget_from_midi(spread_slider, value);   break;
+		case GUI_CTRL_MOTION:     set_widget_from_midi(motion_slider, value);   break;
+		case GUI_CTRL_LFO_SPEED:  set_widget_from_midi(lfo_speed_arc, value);   break;
+		case GUI_CTRL_LFO_AMP:    set_widget_from_midi(lfo_amp_arc, value);     break;
+		case GUI_CTRL_LFO_PHASE:  set_widget_from_midi(lfo_phase_arc, value);   break;
+		case GUI_CTRL_DELAY_TIME: set_widget_from_midi(delay_time_arc, value);  break;
+		case GUI_CTRL_DELAY_FBK:  set_widget_from_midi(delay_fbk_arc, value);   break;
+		case GUI_CTRL_DELAY_WET:  set_widget_from_midi(delay_drywet_arc, value);break;
+		case GUI_CTRL_RVB_TIME:   set_widget_from_midi(rvb_time_arc, value);    break;
+		case GUI_CTRL_RVB_FBK:    set_widget_from_midi(rvb_fbk_arc, value);     break;
+		case GUI_CTRL_RVB_AMOUNT: set_widget_from_midi(rvb_drywet_arc, value);  break;
+		default: break;
+	}
+}
+
 
 /**
  * @brief Draw the morph position as an orange line growing from the left edge:

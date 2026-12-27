@@ -13,6 +13,7 @@
 #include <math.h>
 #include "help_func.h"    // line_t, mtof
 #include "exciter.h"      // Trigger_NoteLevel
+#include "lcd.h"          // GUI_setControl
 
 /* The synth state that a note changes (same as a tap in the trigger area, see touchpad.c) */
 extern line_t exciterAmp, freq;
@@ -81,6 +82,43 @@ void USB_MIDI_Init(void)
     tusb_init(BOARD_TUD_RHPORT, &init);
 }
 
+
+/**
+ * CC numbers -> parameters. Standard meanings where MIDI has one (1 mod wheel, 7 volume, 10 pan,
+ * 71-74 sound controllers, 76-78 vibrato, 91 reverb, 93 effect 3), general purpose 16-20 for the rest.
+ */
+static const struct { uint8_t cc; gui_control_t control; } cc_map[] =
+{
+    {  1, GUI_CTRL_MORPH      },    // mod wheel          -> morph A / B
+    {  7, GUI_CTRL_VOLUME     },    // channel volume     -> volume
+    { 10, GUI_CTRL_SPREAD     },    // pan                -> stereo spread
+    { 16, GUI_CTRL_DELAY_TIME },    // general purpose 1
+    { 17, GUI_CTRL_DELAY_FBK  },    // general purpose 2
+    { 18, GUI_CTRL_RVB_TIME   },    // general purpose 3
+    { 19, GUI_CTRL_RVB_FBK    },    // general purpose 4
+    { 20, GUI_CTRL_MOTION     },    // undefined          -> pan motion
+    { 71, GUI_CTRL_MATERIAL   },    // resonance          -> material
+    { 72, GUI_CTRL_DECAY      },    // release time       -> decay
+    { 74, GUI_CTRL_TILT       },    // brightness         -> tilt
+    { 76, GUI_CTRL_LFO_SPEED  },    // vibrato rate       -> LFO speed
+    { 77, GUI_CTRL_LFO_AMP    },    // vibrato depth      -> LFO amount
+    { 78, GUI_CTRL_LFO_PHASE  },    // vibrato delay      -> LFO phase spread
+    { 91, GUI_CTRL_RVB_AMOUNT },    // reverb send        -> reverb amount
+    { 93, GUI_CTRL_DELAY_WET  },    // effect 3 (chorus)  -> delay wet
+};
+
+static void midi_controlChange(uint8_t cc, uint8_t value)
+{
+    for (unsigned i = 0; i < sizeof(cc_map) / sizeof(cc_map[0]); i++)
+    {
+        if (cc_map[i].cc == cc)
+        {
+            GUI_setControl(cc_map[i].control, value);
+            return;
+        }
+    }
+}
+
 /**
  * Note-on: new pitch (no glide) and a strike whose level follows the velocity
  * @param note MIDI note number 0..127
@@ -118,7 +156,9 @@ void USB_MIDI_Task(void)
                 midi_noteOn(packet[2], packet[3]);
             // velocity 0 = note-off: ignored, like any note-off (struck instrument, rings out)
             break;
-
+        case 0xB:                                   // control change
+            midi_controlChange(packet[2], packet[3]);
+            break;
         case 0x8:                                   // note-off: ignored
         default:                                    // everything else: for now ignored
             break;
