@@ -39,6 +39,10 @@ static void rvb_fbk_event_cb(lv_event_t * event);
 static void rvb_amount_event_cb(lv_event_t * event);
 static void volume_event_cb(lv_event_t * event);
 static void material_event_cb(lv_event_t * event);
+static void show_main_controls(bool show);
+static void show_timbre_controls(bool show);
+static void show_lfo_controls(bool show);
+static void set_trigger_area_height(int32_t height);
 static void create_tabview(lv_obj_t * tabview);
 
 extern spectrum_t spectrum;
@@ -99,6 +103,7 @@ lv_obj_t * lfo_amp_label;
 lv_obj_t * lfo_phase_label;
 
 lv_obj_t * material_slider;
+lv_obj_t * material_label;
 lv_obj_t * material_glass_label;
 lv_obj_t * material_wood_label;
 
@@ -332,11 +337,14 @@ static void GUI_mainScreen()
 	lv_obj_add_event_cb(spectrum_a, spectrum_a_event_cb, LV_EVENT_VALUE_CHANGED, lv_dropdown_get_selected);
 	lv_obj_add_event_cb(spectrum_b, spectrum_b_event_cb, LV_EVENT_VALUE_CHANGED, lv_dropdown_get_selected);
 
-	/**************************** Material slider ****************************/
-	// below the morph touch zone (y < 235) and above the trigger area (y > 280)
+		/**************************** Timbre tab controls ****************************/
+	// shown only on the timbre tab (on scr_main, like the lfo arcs): between the morph zone (y < 222)
+	// and the small trigger area (y > 360). Hidden at start: the app opens on the main tab.
+
+	// material: -1 (glass) .. +1 (wood)
 	material_slider = lv_slider_create(scr_main);
-	lv_obj_set_pos(material_slider, 300, 237);
-	lv_obj_set_size(material_slider, 200, 8);
+	lv_obj_set_pos(material_slider, 220, 250);
+	lv_obj_set_size(material_slider, 400, 12);
 	lv_slider_set_range(material_slider, -100, 100);
 	lv_slider_set_mode(material_slider, LV_SLIDER_MODE_SYMMETRICAL);   // indicator grows from the centre
 	lv_slider_set_value(material_slider, 0, LV_ANIM_OFF);
@@ -345,6 +353,13 @@ static void GUI_mainScreen()
 	lv_obj_set_style_bg_color(material_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
 	lv_obj_set_style_bg_color(material_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
 	lv_obj_add_event_cb(material_slider, material_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	material_label = lv_label_create(scr_main);
+	lv_label_set_text(material_label, "material");
+	lv_obj_set_style_text_font(material_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(material_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(material_label, material_slider, LV_ALIGN_OUT_LEFT_MID, 0, 0);
+	lv_obj_set_x(material_label, 40);                                     // row title at the left edge
 
 	material_glass_label = lv_label_create(scr_main);
 	lv_label_set_text(material_glass_label, "glass");
@@ -358,96 +373,11 @@ static void GUI_mainScreen()
 	lv_obj_set_style_text_color(material_wood_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
 	lv_obj_align_to(material_wood_label, material_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
 
-	/**************************** LFO slider ****************************/
-	// // specify styles
-	// static lv_style_t style_slider_track;
-	// static lv_style_t style_slider_indicator;
-	// static lv_style_t style_slider_knob;
-	// static lv_style_t style_slider_knob_pressed;
-	//
-	//  lv_style_init(&style_slider_track);
-	//  // lv_style_set_bg_opa(&style_slider_track, (255 * 100 / 100));
-	//  lv_style_set_bg_color(&style_slider_track, lv_palette_lighten(LV_PALETTE_GREY, 2));
-	//  lv_style_set_radius(&style_slider_track, 12);
-	//  lv_style_set_border_color(&style_slider_track, lv_color_hex(0x0f172a));
-	//  lv_style_set_border_width(&style_slider_track, 1);
-	//
-	//  lv_style_init(&style_slider_indicator);
-	//  // lv_style_set_bg_opa(&style_slider_indicator, (255 * 100 / 100));
-	//  lv_style_set_bg_color(&style_slider_indicator, lv_palette_main(LV_PALETTE_ORANGE));
-	//  // lv_style_set_bg_grad_color(&style_slider_indicator, lv_color_hex(0xec4899));
-	//  // lv_style_set_bg_grad_dir(&style_slider_indicator, LV_GRAD_DIR_HOR);
-	//  lv_style_set_radius(&style_slider_indicator, 12);
-	//
-	//  lv_style_init(&style_slider_knob);
-	//  // lv_style_set_bg_opa(&style_slider_knob, (255 * 100 / 100));
-	//  lv_style_set_bg_color(&style_slider_knob, lv_palette_main(LV_PALETTE_ORANGE));
-	//  lv_style_set_radius(&style_slider_knob, 100);
-	//  // lv_style_set_border_color(&style_slider_knob, lv_color_hex(0x8b5cf6));
-	//  // lv_style_set_border_width(&style_slider_knob, 3);
-	//  // lv_style_set_pad_all(&style_slider_knob, 6);
-	//
-	//
-	//  lv_style_init(&style_slider_knob_pressed);
-	//  lv_style_set_bg_color(&style_slider_knob_pressed, lv_color_hex(0xfff7ed));
-	//  lv_style_set_outline_color(&style_slider_knob_pressed, lv_palette_main(LV_PALETTE_RED));
-	//  lv_style_set_outline_width(&style_slider_knob_pressed, 6);
-	//  lv_style_set_outline_pad(&style_slider_knob_pressed, 4);
-	//  lv_style_set_outline_opa(&style_slider_knob_pressed, 120);
- //
-	// // speed slider
-	// lv_obj_t * slider_lfo_speed = lv_slider_create(scr_main);
- //
-	// lv_obj_set_size(slider_lfo_speed, 16, 200);
-	// lv_slider_set_orientation(slider_lfo_speed, LV_SLIDER_ORIENTATION_VERTICAL);
-	// lv_obj_set_pos(slider_lfo_speed, 400, 200);
-	// lv_slider_set_min_value(slider_lfo_speed, 0);
-	// lv_slider_set_max_value(slider_lfo_speed, 127);
-	// lv_slider_set_value(slider_lfo_speed, 0, false);
- //
-	// lv_obj_add_style(slider_lfo_speed, &style_slider_track, LV_PART_MAIN);
-	// lv_obj_add_style(slider_lfo_speed, &style_slider_indicator, LV_PART_INDICATOR);
-	// lv_obj_add_style(slider_lfo_speed, &style_slider_knob, LV_PART_KNOB);
-	// lv_obj_add_style(slider_lfo_speed, &style_slider_knob_pressed, LV_PART_KNOB | LV_STATE_PRESSED);
+	show_timbre_controls(false);
 
-	// // amp slider
-	// lv_obj_t * slider_lfo_amp = lv_slider_create(scr_main);
-	//
-	// lv_obj_set_size(slider_lfo_amp, 16, 240);
-	// lv_slider_set_orientation(slider_lfo_amp, LV_SLIDER_ORIENTATION_VERTICAL);
-	// lv_obj_set_pos(slider_lfo_amp, 500, 200);
-	// lv_slider_set_min_value(slider_lfo_amp, 0);
-	// lv_slider_set_max_value(slider_lfo_amp, 127);
-	// lv_slider_set_value(slider_lfo_amp, 0, false);
-	//
-	// lv_obj_add_style(slider_lfo_amp, &style_slider_track, LV_PART_MAIN);
-	// lv_obj_add_style(slider_lfo_amp, &style_slider_indicator, LV_PART_INDICATOR);
-	// lv_obj_add_style(slider_lfo_amp, &style_slider_knob, LV_PART_KNOB);
-	// lv_obj_add_style(slider_lfo_amp, &style_slider_knob_pressed, LV_PART_KNOB | LV_STATE_PRESSED);
-	//
-	// phase shift slider
-	// lv_obj_t * lfo_phase_slider = lv_slider_create(scr_main);
-	//
-	// lv_obj_set_size(lfo_phase_slider, 200, 20);
-	// lv_slider_set_orientation(lfo_phase_slider, LV_SLIDER_ORIENTATION_HORIZONTAL);
-	// lv_obj_set_pos(lfo_phase_slider, 490, 420);
-	// lv_slider_set_min_value(lfo_phase_slider, 0);
-	// lv_slider_set_max_value(lfo_phase_slider, 10);
-	// lv_slider_set_value(lfo_phase_slider, 0, false);
-	//
-	// lv_obj_add_style(lfo_phase_slider, &style_slider_track, LV_PART_MAIN);
-	// lv_obj_add_style(lfo_phase_slider, &style_slider_indicator, LV_PART_INDICATOR);
-	// lv_obj_add_style(lfo_phase_slider, &style_slider_knob, LV_PART_KNOB);
-	// lv_obj_add_style(lfo_phase_slider, &style_slider_knob_pressed, LV_PART_KNOB | LV_STATE_PRESSED);
-	// lv_obj_t * phase_label = lv_label_create(lfo_phase_slider);
-	// lv_obj_set_align(phase_label, LV_ALIGN_CENTER);
-	// lv_label_set_text(phase_label, "phase");
-	// lv_obj_set_style_text_color(phase_label, lv_palette_darken(LV_PALETTE_GREY, 4),0);
+
 
 	/**************************** LFO dials ****************************/
-
-
-
 	// static lv_subject_t subject_value2;
 
 	lv_style_init(&style_arc_bg);
@@ -736,86 +666,90 @@ static void GUI_settingsScreen()
 }
 
 
+/** Tab indices, in the order of create_tabview() */
+enum { TAB_MAIN = 0, TAB_TIMBRE, TAB_LFO, TAB_EFFECTS, TAB_SETTINGS };
+
+/* main tab: preset A/B row */
+static void show_main_controls(bool show)
+{
+	lv_obj_set_flag(spectrum_a_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(spectrum_b_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(spectrum_a, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(spectrum_b, LV_OBJ_FLAG_HIDDEN, !show);
+}
+
+/* timbre tab: material (and later tilt) */
+static void show_timbre_controls(bool show)
+{
+	lv_obj_set_flag(material_slider, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(material_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(material_glass_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(material_wood_label, LV_OBJ_FLAG_HIDDEN, !show);
+}
+
+/* lfo tab: the three arcs and their labels */
+static void show_lfo_controls(bool show)
+{
+	lv_obj_set_flag(lfo_speed_arc, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(lfo_amp_arc, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(lfo_phase_arc, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(lfo_speed_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(lfo_phase_label, LV_OBJ_FLAG_HIDDEN, !show);
+}
+
+/* trigger area on scr_main: full height on the main tab, small on timbre and lfo */
+static void set_trigger_area_height(int32_t height)
+{
+	trigAreaHeight = height;
+	trigAreaTop = 480 - trigAreaHeight;
+	lv_obj_set_y(trigArea, trigAreaTop);
+	lv_obj_set_height(trigArea, trigAreaHeight);
+}
+
 static void tabview_event_cb(lv_event_t * event)
 {
 	lv_obj_t * tabview = lv_event_get_target_obj(event);
 
 	active_tab = lv_tabview_get_tab_active(tabview);
 
-
 	switch ( active_tab )
 	{
 	default:
-	case 0: // load main screen, adjust trigger pad area, display/hide objects, update tabviews
+	case TAB_MAIN:      // scr_main: presets, full trigger area
 		lv_screen_load(scr_main);
-		trigAreaHeight = TRIGGERAREAHEIGHT;
-		trigAreaTop = 480 - trigAreaHeight;
-		// trigAreaWidth = TRIGGERAREAWIDTH;
-		// trigAreaX = TRIGGERAREA_X;
-		lv_obj_set_y(trigArea, trigAreaTop);
-		lv_obj_set_height(trigArea, trigAreaHeight);
-
-		lv_obj_add_flag(lfo_speed_arc, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(lfo_amp_arc, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(lfo_phase_arc, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(lfo_speed_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(lfo_phase_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(spectrum_a_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(spectrum_b_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(spectrum_a, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(spectrum_b, LV_OBJ_FLAG_HIDDEN);
-
-		lv_obj_clear_flag(material_slider, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(material_glass_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(material_wood_label, LV_OBJ_FLAG_HIDDEN);
-
-		lv_tabview_set_active(tabview_main, 0, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_effects, 0, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_settings, 0, LV_ANIM_OFF);
+		set_trigger_area_height(TRIGGERAREAHEIGHT);
+		show_main_controls(true);
+		show_timbre_controls(false);
+		show_lfo_controls(false);
 		break;
-	case 1: // load main screen, adjust trigger pad area, display/hide objects, update tabviews
+	case TAB_TIMBRE:    // scr_main: timbre controls, small trigger area
 		lv_screen_load(scr_main);
-		trigAreaHeight = TRIGGERAREAHEIGHT_SMALL;
-		trigAreaTop = 480 - trigAreaHeight;
-		// trigAreaWidth = TRIGGERAREAWIDTH;
-		// trigAreaX = TRIGGERAREA_X;
-		lv_obj_set_y(trigArea, trigAreaTop);
-		lv_obj_set_height(trigArea, trigAreaHeight);
-
-		lv_obj_add_flag(spectrum_a_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(spectrum_b_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(spectrum_a, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(spectrum_b, LV_OBJ_FLAG_HIDDEN);
-
-		lv_obj_add_flag(material_slider, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(material_glass_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_add_flag(material_wood_label, LV_OBJ_FLAG_HIDDEN);
-
-		lv_obj_clear_flag(lfo_speed_arc, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(lfo_amp_arc, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(lfo_phase_arc, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(lfo_speed_label, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_clear_flag(lfo_phase_label, LV_OBJ_FLAG_HIDDEN);
-
-		lv_tabview_set_active(tabview_main, 1, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_effects, 1, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_settings, 1, LV_ANIM_OFF);
+		set_trigger_area_height(TRIGGERAREAHEIGHT_SMALL);
+		show_main_controls(false);
+		show_timbre_controls(true);
+		show_lfo_controls(false);
 		break;
-	case 2:
+	case TAB_LFO:       // scr_main: lfo arcs, small trigger area
+		lv_screen_load(scr_main);
+		set_trigger_area_height(TRIGGERAREAHEIGHT_SMALL);
+		show_main_controls(false);
+		show_timbre_controls(false);
+		show_lfo_controls(true);
+		break;
+	case TAB_EFFECTS:   // own screen, own (small) trigger area
 		lv_screen_load(scr_effects);
 		trigAreaHeight = TRIGGERAREAHEIGHT_SMALL;
 		trigAreaTop = 480 - trigAreaHeight;
-		lv_tabview_set_active(tabview_main, 2, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_effects, 2, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_settings, 2, LV_ANIM_OFF);
 		break;
-	case 3:
+	case TAB_SETTINGS:  // own screen, no trigger area
 		lv_screen_load(scr_settings);
-		lv_tabview_set_active(tabview_main, 3, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_effects, 3, LV_ANIM_OFF);
-		lv_tabview_set_active(tabview_settings, 3, LV_ANIM_OFF);
 		break;
 	}
+
+	// keep the tab bars of all screens in step
+	lv_tabview_set_active(tabview_main, active_tab, LV_ANIM_OFF);
+	lv_tabview_set_active(tabview_effects, active_tab, LV_ANIM_OFF);
+	lv_tabview_set_active(tabview_settings, active_tab, LV_ANIM_OFF);
 }
 
 
@@ -1098,11 +1032,12 @@ static void create_tabview(lv_obj_t * tv)
 	lv_obj_set_style_text_color(tab_buttons, lv_palette_lighten(LV_PALETTE_GREY, 1), 0);
 
 
-	// Add 4 tabs
+	// Add 5 tabs
 	lv_obj_t * tab1 = lv_tabview_add_tab(tabview, "main");
-	lv_obj_t * tab2 = lv_tabview_add_tab(tabview, "lfo");
-	lv_obj_t * tab3 = lv_tabview_add_tab(tabview, "effects");
-	lv_obj_t * tab4 = lv_tabview_add_tab(tabview, "settings");
+	lv_obj_t * tab2 = lv_tabview_add_tab(tabview, "timbre");
+	lv_obj_t * tab3 = lv_tabview_add_tab(tabview, "lfo");
+	lv_obj_t * tab4 = lv_tabview_add_tab(tabview, "effects");
+	lv_obj_t * tab5 = lv_tabview_add_tab(tabview, "settings");
 
 	tab_count = lv_tabview_get_tab_count(tabview);
 
@@ -1117,10 +1052,11 @@ static void create_tabview(lv_obj_t * tv)
 		lv_obj_set_style_border_width(button, 8, LV_PART_MAIN | LV_STATE_CHECKED);
 	}
 
-	lv_obj_set_style_bg_color(tab1, lv_palette_main(LV_PALETTE_NONE), 0);
-	lv_obj_set_style_bg_color(tab2, lv_palette_main(LV_PALETTE_NONE), 0);
-	lv_obj_set_style_bg_color(tab3, lv_palette_main(LV_PALETTE_NONE), 0);
-	lv_obj_set_style_bg_color(tab4, lv_palette_main(LV_PALETTE_NONE), 0);
+	// dark background on every tab page (the pages are the children of the tabview's content area)
+	lv_obj_t * content = lv_tabview_get_content(tabview);
+	for(i = 0; i < tab_count; i++) {
+		lv_obj_set_style_bg_color(lv_obj_get_child(content, i), lv_palette_main(LV_PALETTE_NONE), 0);
+	}
 
 	lv_obj_remove_flag(lv_tabview_get_content(tabview), LV_OBJ_FLAG_SCROLLABLE);
 

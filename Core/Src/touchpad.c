@@ -95,14 +95,14 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
 
 			trigAreaTop = 480 - trigAreaHeight;
 
-			// if inside trigger area
-			if (active_tab < 3 && data->point.x > 0 && data->point.x < 800 && data->point.y > trigAreaTop  && data->point.y < 480)
+			// if inside trigger area (main, timbre, lfo, effects)
+			if (active_tab <= 3 && data->point.x > 0 && data->point.x < 800 && data->point.y > trigAreaTop  && data->point.y < 480)
 			{
 				// data->continue_reading = true;
 				GUI_triggerArea(data->point.x, data->point.y, wasTouched, data);
 			}
-			// if inside partials area
-			else if (active_tab < 2 && data->point.y > 80 && data->point.y < 222)
+			// if inside partials area (main, timbre, lfo)
+			else if (active_tab <= 2 && data->point.y > 80 && data->point.y < 222)
 			{
 				GUI_MorphArea(data->point.x);
 			}
