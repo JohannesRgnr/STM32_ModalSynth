@@ -10,6 +10,17 @@
 #include "tusb.h"
 #include "lvgl.h"         // lv_snprintf (status text)
 
+#include <math.h>
+#include "help_func.h"    // line_t, mtof
+#include "exciter.h"      // Trigger_NoteLevel
+
+/* The synth state that a note changes (same as a tap in the trigger area, see touchpad.c) */
+extern line_t exciterAmp, freq;
+extern volatile uint8_t freqJump;
+
+/** Velocity range: velocity 127 = a full strike (like a tap), velocity 1 = VELOCITY_RANGE_DB quieter */
+#define VELOCITY_RANGE_DB   40.0f
+
 volatile uint32_t midiRxCount = 0;
 
 /**
@@ -70,15 +81,49 @@ void USB_MIDI_Init(void)
     tusb_init(BOARD_TUD_RHPORT, &init);
 }
 
+/**
+ * Note-on: new pitch (no glide) and a strike whose level follows the velocity
+ * @param note MIDI note number 0..127
+ * @param velocity 1..127
+ */
+static void midi_noteOn(uint8_t note, uint8_t velocity)
+{
+    // velocity -> strike amplitude in dB (0 dB at 127), then to the envelope start value:
+    // amplitude = level^2, so level = 10^(dB / 40)
+    const float dB    = -VELOCITY_RANGE_DB * (127.0f - (float)velocity) / 126.0f;
+    const float level = powf(10.0f, dB / 40.0f);
+
+    freq.dst = mtof((float)note);   // the audio side picks it up at the next control update
+    freqJump = 1;                   // new note: jump, no glide
+    Trigger_NoteLevel(&exciterAmp, level);
+}
+
 void USB_MIDI_Task(void)
 {
     tud_task();     // enumeration, transfers: everything the USB interrupt queued
 
-    // Read the received MIDI packets (4 bytes each: cable/code index, then up to 3 MIDI bytes).
-    // For now only counted; step M3 turns them into notes.
+    // Received MIDI, as USB-MIDI packets of 4 bytes:
+    //   [0] cable number (high nibble) and code index number (low nibble, = the message type)
+    //   [1] status byte (message type + channel), [2] [3] data bytes
+    // All channels are accepted (omni).
     uint8_t packet[4];
     while (tud_midi_available() && tud_midi_packet_read(packet))
+    {
         midiRxCount++;
+
+        switch (packet[0] & 0x0F)
+        {
+        case 0x9:                                   // note-on
+            if (packet[3] > 0)
+                midi_noteOn(packet[2], packet[3]);
+            // velocity 0 = note-off: ignored, like any note-off (struck instrument, rings out)
+            break;
+
+        case 0x8:                                   // note-off: ignored
+        default:                                    // everything else: for now ignored
+            break;
+        }
+    }
 }
 
 void USB_MIDI_StatusText(char *buf, unsigned len)

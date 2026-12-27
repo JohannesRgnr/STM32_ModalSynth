@@ -15,6 +15,6 @@
 
 
 void Trigger_Note(line_t *line);
-
+void Trigger_NoteLevel(line_t *line, float level);
 
 #endif //MODAL_SYNTH_EXCITER_H
