@@ -182,9 +182,9 @@ static void partials_draw_cb(lv_event_t * e)
 	lv_draw_rect_dsc_init(&outline);
 	outline.radius = 3;
 	outline.bg_color = lv_palette_darken(LV_PALETTE_GREY, 1);
-	outline.bg_opa = LV_OPA_10;
+	outline.bg_opa = LV_OPA_20;
 	outline.border_color = lv_palette_darken(LV_PALETTE_GREY, 1);
-	outline.border_opa = LV_OPA_30;
+	outline.border_opa = LV_OPA_40;
 	outline.border_width = 1;
 
 	lv_draw_rect_dsc_t fill;
