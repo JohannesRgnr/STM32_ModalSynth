@@ -10,6 +10,7 @@
 #include "filterbank.h"
 
 #include <math.h>
+#include <string.h>
 
 #include "consts.h"
 #include "filters.h"
@@ -19,7 +20,7 @@
 
 extern lfo_t lfo;
 
-reson_t reson[BANDS];
+DTCM_DATA reson_t reson[BANDS];     // read every sample: DTCM, zero wait state, no cache misses (cleared in filterbank_init)
 
 
 /**
@@ -106,6 +107,10 @@ void spectrum_load(spectrum_t *s, const float *freqRatios, const float *amps, ui
  */
 void filterbank_init(filterbank_t *f, const spectrum_t *s)
 {
+    // both may live in DTCM, which is not zeroed at startup: clear them first
+    memset(f, 0, sizeof(*f));
+    memset(reson, 0, sizeof(reson));
+
     f->freq = 110.0f;
     f->previousFreq = f->freq;
     f->decay = 8.0f;

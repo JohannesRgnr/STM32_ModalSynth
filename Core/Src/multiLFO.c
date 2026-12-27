@@ -7,6 +7,8 @@
  * @note
  */
 
+#include <string.h>
+
 #include "multiLFO.h"
 #include "help_func.h"
 #include "consts.h"
@@ -58,6 +60,8 @@
 
 void multiLFO_init(lfo_t *lfo, float amp, float freq)
 {
+    memset(lfo, 0, sizeof(*lfo));   // may live in DTCM, which is not zeroed at startup
+
     lfo->phase = 0;
     lfo->shape = sawdown;
     multiLFO_setParams(lfo, freq, amp, 0.0f);

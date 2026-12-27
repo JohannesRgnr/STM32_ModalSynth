@@ -42,8 +42,8 @@ int16_t codecBuffer[BUFFER_SIZE] __attribute__((aligned(32)));
 noise_t noise;
 line_t exciterAmp, freq;
 spectrum_t spectrum;
-filterbank_t filterbank;
-lfo_t lfo;
+DTCM_DATA filterbank_t filterbank;  // read every sample: DTCM (cleared in filterbank_init)
+DTCM_DATA lfo_t lfo;                // read and written every sample: DTCM (cleared in multiLFO_init)
 
 /** Extern global variables **/
 extern uint32_t delay_time;
@@ -123,7 +123,7 @@ void AUDIO_Init()
     // initialize board audio device
     BSP_AUDIO_OUT_Init(OUTPUT_DEVICE_HEADPHONE, INITIAL_VOLUME, BSP_AUDIO_FREQUENCY_44K);
     BSP_AUDIO_OUT_SetAudioFrameSlot(CODEC_AUDIOFRAME_SLOT_02); // slots 0 and 2 activated for headphones out
-    BSP_AUDIO_OUT_Play((uint16_t *)codecBuffer, BUFFER_SIZE * 2);
+    // BSP_AUDIO_OUT_Play((uint16_t *)codecBuffer, BUFFER_SIZE * 2);
 
     // initialize audio objects
     noise.amp = 0.5f;
@@ -146,6 +146,9 @@ void AUDIO_Init()
 #if REVERB_FX == 1
     reverb_Init();
 #endif
+
+    // start the DMA last: from here on the audio callbacks run, so everything they use must be initialised
+    BSP_AUDIO_OUT_Play((uint16_t *)codecBuffer, BUFFER_SIZE * 2);
 }
 
 ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
