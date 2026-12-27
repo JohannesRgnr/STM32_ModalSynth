@@ -111,6 +111,18 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     #Drivers/STM32F7xx_HAL_Driver/Src/stm32f7xx_hal_dfsdm.c
 )
 
+# ---- TinyUSB 0.21.0: USB MIDI device on OTG HS (Middlewares/Third_Party/tinyusb, config in Core/Inc/tusb_config.h) ----
+set(TINYUSB_SRC Middlewares/Third_Party/tinyusb/src)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        ${TINYUSB_SRC}/tusb.c
+        ${TINYUSB_SRC}/common/tusb_fifo.c
+        ${TINYUSB_SRC}/device/usbd.c
+        ${TINYUSB_SRC}/class/midi/midi_device.c
+        ${TINYUSB_SRC}/portable/synopsys/dwc2/dcd_dwc2.c
+        ${TINYUSB_SRC}/portable/synopsys/dwc2/dwc2_common.c
+)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${TINYUSB_SRC})
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
