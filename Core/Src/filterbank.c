@@ -112,6 +112,7 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s)
     f->previousDecay = f->decay;
 
     f->material = 0.0f;             // 0 = constant Q (original behaviour)
+    f->tilt = 0.0f;                 // 0 = original strike levels
 
     filterbank_spectrumLoad(f, s);
     filterbank_update(f);
@@ -153,6 +154,10 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
         const float k = 2.0f * rBand;
 
         res->r = rBand;
+
+        // strike tilt: gain_i = amp_i * ratio_i ^ -tilt (tilt 1 cancels the "higher bands ring louder" law)
+        f->band_effgains[i] = f->band_gains[i] * expf(-f->tilt * f->band_logratios[i]);
+
         if (bandFreq < 0.45f * FS) // safe NYQUIST limit
         {
             const float g = freq_to_g(bandFreq);
@@ -184,7 +189,7 @@ ITCM_CODE float filterbank_process(const filterbank_t *f, const float sample)
     // sum outputs of resonating filters
     for(int i = 0; i < BANDS; i++)
     {
-        sumOuts = sumOuts + lfo.output[i] * f->band_gains[i] * SVF_BP_compute(&reson[i], sample);
+        sumOuts = sumOuts + lfo.output[i] * f->band_effgains[i] * SVF_BP_compute(&reson[i], sample);
     }
     return sumOuts * ONEOVERBANDS;
 }
@@ -204,7 +209,7 @@ ITCM_CODE void filterbank_levels(const filterbank_t *f, volatile float *levels)
     {
         const reson_t *res = &reson[i];
         const float amp2 = (res->s1 * res->s1 + res->s2 * res->s2) / (1.0f + res->g * res->g);
-        const float w = lfo.output[i] * f->band_gains[i] * ONEOVERBANDS;   // same weighting as filterbank_process()
+        const float w = lfo.output[i] * f->band_effgains[i] * ONEOVERBANDS;   // same weighting as filterbank_process()
         levels[i] = w * w * amp2;
     }
 }

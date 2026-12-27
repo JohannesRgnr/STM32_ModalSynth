@@ -39,6 +39,7 @@ static void rvb_fbk_event_cb(lv_event_t * event);
 static void rvb_amount_event_cb(lv_event_t * event);
 static void volume_event_cb(lv_event_t * event);
 static void material_event_cb(lv_event_t * event);
+static void tilt_event_cb(lv_event_t * event);
 static void show_main_controls(bool show);
 static void show_timbre_controls(bool show);
 static void show_lfo_controls(bool show);
@@ -61,6 +62,7 @@ extern float reverb_feedback;
 extern float reverb_time;
 
 extern volatile float materialTarget;
+extern volatile float tiltTarget;
 
 extern volatile float bandLevel[BANDS];
 
@@ -106,6 +108,11 @@ lv_obj_t * material_slider;
 lv_obj_t * material_label;
 lv_obj_t * material_glass_label;
 lv_obj_t * material_wood_label;
+
+lv_obj_t * tilt_slider;
+lv_obj_t * tilt_label;
+lv_obj_t * tilt_dark_label;
+lv_obj_t * tilt_bright_label;
 
 uint8_t active_tab;
 uint8_t active_presetA, active_presetB;
@@ -359,7 +366,7 @@ static void GUI_mainScreen()
 	lv_obj_set_style_text_font(material_label, &lv_font_montserrat_20, 0);
 	lv_obj_set_style_text_color(material_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
 	lv_obj_align_to(material_label, material_slider, LV_ALIGN_OUT_LEFT_MID, 0, 0);
-	lv_obj_set_x(material_label, 40);                                     // row title at the left edge
+	// lv_obj_set_x(material_label, 40);                                     // row title at the left edge
 
 	material_glass_label = lv_label_create(scr_main);
 	lv_label_set_text(material_glass_label, "glass");
@@ -372,6 +379,49 @@ static void GUI_mainScreen()
 	lv_obj_set_style_text_font(material_wood_label, &lv_font_montserrat_14, 0);
 	lv_obj_set_style_text_color(material_wood_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
 	lv_obj_align_to(material_wood_label, material_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	// tilt: dark (strike-normalised) .. bright, centre = original strike levels
+	tilt_slider = lv_slider_create(scr_main);
+	lv_obj_set_pos(tilt_slider, 220, 298);
+	lv_obj_set_size(tilt_slider, 400, 12);
+	lv_slider_set_range(tilt_slider, -100, 100);
+	lv_slider_set_mode(tilt_slider, LV_SLIDER_MODE_SYMMETRICAL);
+	lv_slider_set_value(tilt_slider, 0, LV_ANIM_OFF);
+	lv_obj_set_ext_click_area(tilt_slider, 14);
+	lv_obj_set_style_bg_color(tilt_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(tilt_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(tilt_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(tilt_slider, tilt_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	tilt_label = lv_label_create(scr_main);
+	lv_label_set_text(tilt_label, "tilt");
+	lv_obj_set_style_text_font(tilt_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(tilt_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(tilt_label, tilt_slider, LV_ALIGN_OUT_LEFT_MID, 0, 0);
+	// lv_obj_set_x(tilt_label, 40);
+
+	tilt_dark_label = lv_label_create(scr_main);
+	lv_label_set_text(tilt_dark_label, "dark");
+	lv_obj_set_style_text_font(tilt_dark_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(tilt_dark_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(tilt_dark_label, tilt_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	tilt_bright_label = lv_label_create(scr_main);
+	lv_label_set_text(tilt_bright_label, "bright");
+	lv_obj_set_style_text_font(tilt_bright_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(tilt_bright_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(tilt_bright_label, tilt_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	// row titles: right-aligned in one column, 16 px left of the leftmost small label (glass / dark)
+	lv_obj_update_layout(scr_main);                       // so the labels' positions and widths are known
+	const int32_t titleRight = LV_MIN(lv_obj_get_x(material_glass_label), lv_obj_get_x(tilt_dark_label)) - 16;
+	lv_obj_t * titles[] = { material_label, tilt_label };
+	for (int t = 0; t < 2; t++)
+	{
+		lv_obj_set_width(titles[t], 120);                 // fixed box, wide enough for "material"
+		lv_obj_set_style_text_align(titles[t], LV_TEXT_ALIGN_RIGHT, 0);
+		lv_obj_set_x(titles[t], titleRight - 120);        // box's right edge = the column
+	}
 
 	show_timbre_controls(false);
 
@@ -685,6 +735,11 @@ static void show_timbre_controls(bool show)
 	lv_obj_set_flag(material_label, LV_OBJ_FLAG_HIDDEN, !show);
 	lv_obj_set_flag(material_glass_label, LV_OBJ_FLAG_HIDDEN, !show);
 	lv_obj_set_flag(material_wood_label, LV_OBJ_FLAG_HIDDEN, !show);
+
+	lv_obj_set_flag(tilt_slider, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(tilt_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(tilt_dark_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(tilt_bright_label, LV_OBJ_FLAG_HIDDEN, !show);
 }
 
 /* lfo tab: the three arcs and their labels */
@@ -952,6 +1007,14 @@ static void material_event_cb(lv_event_t * event)
 	materialTarget = (float)lv_slider_get_value(slider) / 100.0f;   // -1 (glass) .. +1 (wood): the audio side smooths it
 }
 
+static void tilt_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	const int32_t v = lv_slider_get_value(slider);          // -100 (dark) .. +100 (bright)
+	// left half: 0 .. +1 (strike-normalised, dark); right half: 0 .. -0.5 (brighter, limited: highs get loud)
+	tiltTarget = (v < 0) ? (float)(-v) / 100.0f : (float)(-v) / 200.0f;
+}
+
 /**
  * @brief Draw the morph position as an orange line growing from the left edge:
  *        0 % (preset A) = no line, 100 % (preset B) = full screen width
@@ -993,7 +1056,7 @@ void GUI_refreshPartials(lv_timer_t * timer)
 
 		// outline: the level this partial is expected to reach on a strike, on the same dB scale as the fill
 		const float f = freq.val * spectrum.freqRatios[i];
-		const float w = spectrum.amps[i] * ONEOVERBANDS;              // same weighting as the output (LFO left out)
+		const float w = filterbank.band_effgains[i] * ONEOVERBANDS;   // same weighting as the output, tilt included (LFO left out)
 		const int32_t setH = (f < 0.45f * FS) ? levelToHeight(w * w * strikeLevel(f)) : 0;
 
 		// fill: what is actually ringing now

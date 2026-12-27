@@ -26,7 +26,9 @@ typedef struct
     float decay;
     float previousDecay;
     float material;                 // damping vs. frequency: -1 = all partials ring equally long, 0 = constant Q, +1 = highs die much faster
-    float band_gains[BANDS];
+    float tilt;                     // strike tilt: band gain * ratio^-tilt. 0 = original, +1 = strike-normalised (dark), -0.5 = brighter
+    float band_gains[BANDS];        // spectrum amplitudes, as loaded
+    float band_effgains[BANDS];     // band_gains with the tilt applied (computed by filterbank_update, used by the audio)
     float band_freqratios[BANDS];
     float band_logratios[BANDS];    // logf(band_freqratios), computed when a spectrum is loaded
     float bp[BANDS];

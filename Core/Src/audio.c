@@ -70,6 +70,7 @@ volatile uint8_t freqJump = 1;      // set by the GUI on a new note: jump to fre
 static float logFreq;               // current (smoothed) pitch, as log(frequency)
 static float glideCoef;             // one-pole smoothing coefficient, per control block
 volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
+volatile float tiltTarget = 0.0f;       // written by the GUI: +1 (dark) .. -0.5 (bright)
 volatile float bandLevel[BANDS];        // written by the audio side once per block, read by the GUI (bars)
 
 /** CPU load measurement (DWT cycle counter) **/
@@ -107,6 +108,7 @@ ITCM_CODE static void controlUpdate(void)
     filterbank.freq = freq.val;
     // material: smoothed with the same time constant as the glide, so the same coefficient
     filterbank.material += (materialTarget - filterbank.material) * glideCoef;
+    filterbank.tilt     += (tiltTarget     - filterbank.tilt)     * glideCoef;
     filterbank_update(&filterbank);
 }
 
