@@ -181,9 +181,9 @@ static void partials_draw_cb(lv_event_t * e)
 	lv_draw_rect_dsc_t outline;
 	lv_draw_rect_dsc_init(&outline);
 	outline.radius = 3;
-	outline.bg_color = lv_palette_darken(LV_PALETTE_GREY, 1);
+	outline.bg_color = lv_palette_main(LV_PALETTE_LIGHT_BLUE);
 	outline.bg_opa = LV_OPA_20;
-	outline.border_color = lv_palette_darken(LV_PALETTE_GREY, 1);
+	outline.border_color = lv_palette_main(LV_PALETTE_LIGHT_BLUE);
 	outline.border_opa = LV_OPA_40;
 	outline.border_width = 1;
 
@@ -253,7 +253,7 @@ static void GUI_mainScreen()
 
 	/*************** Draw line indicating morph position   *******************/
 	morphCursor = lv_obj_create(scr_main);
-	lv_obj_set_size(morphCursor, 20,1);
+	lv_obj_set_size(morphCursor, 0,1);
 	lv_obj_set_pos(morphCursor, 0, TABRHEIGHT + 32);
 	lv_obj_set_style_bg_color(morphCursor, lv_palette_main(LV_PALETTE_ORANGE), 0);
 	lv_obj_set_style_radius(morphCursor, 0, 0);
@@ -1018,10 +1018,14 @@ static void material_event_cb(lv_event_t * event)
 	materialTarget = (float)lv_slider_get_value(slider) / 100.0f;   // -1 (glass) .. +1 (wood): the audio side smooths it
 }
 
-void GUI_refreshMorphCursor(float x)
+/**
+ * @brief Draw the morph position as an orange line growing from the left edge:
+ *        0 % (preset A) = no line, 100 % (preset B) = full screen width
+ * @param xfade morph position, 0..1
+ */
+void GUI_refreshMorphCursor(float xfade)
 {
-	float width = x;
-	width = clip(width, 20, 780);
+	const int32_t width = (int32_t)(clip(xfade, 0.0f, 1.0f) * 800.0f + 0.5f);
 	lv_obj_set_width(morphCursor, width);
 }
 

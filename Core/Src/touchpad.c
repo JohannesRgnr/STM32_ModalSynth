@@ -156,5 +156,5 @@ static void GUI_MorphArea(uint16_t x)
 	filterbank_spectrumLoad(&filterbank, &spectrum);
 	// filterbank_update(&filterbank);
 
-	GUI_refreshMorphCursor(x);
+	GUI_refreshMorphCursor(xfade);
 }

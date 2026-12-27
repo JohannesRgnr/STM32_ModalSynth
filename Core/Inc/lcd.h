@@ -89,7 +89,7 @@ void GUI_Init();
 // static void volume_event_cb(lv_event_t * event);
 
 void GUI_refreshPartials(lv_timer_t * timer);
-void GUI_refreshMorphCursor(float x);
+void GUI_refreshMorphCursor(float xfade);
 // static void create_tabview(lv_obj_t * tabview);
 
 
