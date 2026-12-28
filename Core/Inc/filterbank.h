@@ -26,6 +26,8 @@ typedef struct
     float decay;
     float previousDecay;
     float material;                 // damping vs. frequency: -1 = all partials ring equally long, 0 = constant Q, +1 = highs die much faster
+    float strikePos;                // strike position along a string/bar: 0..0.5 (0.5 = middle); see strikeDepth
+    float strikeDepth;              // 0 = off (all bands equal, the original sound) .. 1 = full strike-position weighting
     float tilt;                     // strike tilt: band gain * ratio^-tilt. 0 = original, +1 = strike-normalised (dark), -0.5 = brighter
     float spread;                   // stereo width: 0 = all bands centred (mono), 1 = full width
     float panRate;                  // pan motion rate in Hz (0 = still)

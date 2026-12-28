@@ -43,6 +43,7 @@ static void rvb_amount_event_cb(lv_event_t * event);
 static void volume_event_cb(lv_event_t * event);
 static void material_event_cb(lv_event_t * event);
 static void tilt_event_cb(lv_event_t * event);
+static void strike_event_cb(lv_event_t * event);
 static void spread_event_cb(lv_event_t * event);
 static void motion_event_cb(lv_event_t * event);
 static void bend_event_cb(lv_event_t * event);
@@ -69,6 +70,8 @@ extern float reverb_time;
 
 extern volatile float materialTarget;
 extern volatile float tiltTarget;
+extern volatile float strikePosTarget;
+extern volatile float strikeDepthTarget;
 extern volatile float spreadTarget;
 extern volatile float panRateTarget;
 
@@ -121,6 +124,11 @@ lv_obj_t * tilt_slider;
 lv_obj_t * tilt_label;
 lv_obj_t * tilt_dark_label;
 lv_obj_t * tilt_bright_label;
+
+lv_obj_t * strike_slider;
+lv_obj_t * strike_label;
+lv_obj_t * strike_off_label;
+lv_obj_t * strike_middle_label;
 
 
 /* controls that MIDI CCs can move (see GUI_setControl) */
@@ -374,7 +382,7 @@ static void GUI_mainScreen()
 
 	// material: -1 (glass) .. +1 (wood)
 	material_slider = lv_slider_create(scr_main);
-	lv_obj_set_pos(material_slider, 220, 250);
+	lv_obj_set_pos(material_slider, 220, 236);
 	lv_obj_set_size(material_slider, 400, 12);
 	lv_slider_set_range(material_slider, -100, 100);
 	lv_slider_set_mode(material_slider, LV_SLIDER_MODE_SYMMETRICAL);   // indicator grows from the centre
@@ -406,7 +414,7 @@ static void GUI_mainScreen()
 
 	// tilt: dark (strike-normalised) .. bright, centre = original strike levels
 	tilt_slider = lv_slider_create(scr_main);
-	lv_obj_set_pos(tilt_slider, 220, 298);
+	lv_obj_set_pos(tilt_slider, 220, 278);
 	lv_obj_set_size(tilt_slider, 400, 12);
 	lv_slider_set_range(tilt_slider, -100, 100);
 	lv_slider_set_mode(tilt_slider, LV_SLIDER_MODE_SYMMETRICAL);
@@ -436,14 +444,47 @@ static void GUI_mainScreen()
 	lv_obj_set_style_text_color(tilt_bright_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
 	lv_obj_align_to(tilt_bright_label, tilt_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
 
-	// row titles: right-aligned in one column, 16 px left of the leftmost small label (glass / dark)
+
+	// strike position: 0 = off; 1..100 = from near the edge (bright, thin) to the middle (hollow, odd partials)
+	strike_slider = lv_slider_create(scr_main);
+	lv_obj_set_pos(strike_slider, 220, 320);
+	lv_obj_set_size(strike_slider, 400, 12);
+	lv_slider_set_range(strike_slider, 0, 100);
+	lv_slider_set_value(strike_slider, 0, LV_ANIM_OFF);
+	lv_obj_set_ext_click_area(strike_slider, 14);
+	lv_obj_set_style_bg_color(strike_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(strike_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(strike_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(strike_slider, strike_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	strike_label = lv_label_create(scr_main);
+	lv_label_set_text(strike_label, "strike");
+	lv_obj_set_style_text_font(strike_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(strike_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+
+	strike_off_label = lv_label_create(scr_main);
+	lv_label_set_text(strike_off_label, "off");
+	lv_obj_set_style_text_font(strike_off_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(strike_off_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(strike_off_label, strike_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	strike_middle_label = lv_label_create(scr_main);
+	lv_label_set_text(strike_middle_label, "middle");
+	lv_obj_set_style_text_font(strike_middle_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(strike_middle_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(strike_middle_label, strike_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	// row titles: right-aligned in one column, 16 px left of the leftmost small label (glass / dark / off)
 	lv_obj_update_layout(scr_main);                       // so the labels' positions and widths are known
-	const int32_t titleRight = LV_MIN(lv_obj_get_x(material_glass_label), lv_obj_get_x(tilt_dark_label)) - 16;
-	lv_obj_t * titles[] = { material_label, tilt_label };
-	for (int t = 0; t < 2; t++)
+	const int32_t titleRight = LV_MIN(LV_MIN(lv_obj_get_x(material_glass_label), lv_obj_get_x(tilt_dark_label)),
+									  lv_obj_get_x(strike_off_label)) - 16;
+	lv_obj_t * titles[]  = { material_label,  tilt_label,  strike_label  };
+	lv_obj_t * sliders[] = { material_slider, tilt_slider, strike_slider };
+	for (int t = 0; t < 3; t++)
 	{
 		lv_obj_set_width(titles[t], 120);                 // fixed box, wide enough for "material"
 		lv_obj_set_style_text_align(titles[t], LV_TEXT_ALIGN_RIGHT, 0);
+		lv_obj_align_to(titles[t], sliders[t], LV_ALIGN_OUT_LEFT_MID, 0, 0);   // vertical centre of its row
 		lv_obj_set_x(titles[t], titleRight - 120);        // box's right edge = the column
 	}
 
@@ -833,6 +874,11 @@ static void show_timbre_controls(bool show)
 	lv_obj_set_flag(tilt_label, LV_OBJ_FLAG_HIDDEN, !show);
 	lv_obj_set_flag(tilt_dark_label, LV_OBJ_FLAG_HIDDEN, !show);
 	lv_obj_set_flag(tilt_bright_label, LV_OBJ_FLAG_HIDDEN, !show);
+
+	lv_obj_set_flag(strike_slider, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(strike_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(strike_off_label, LV_OBJ_FLAG_HIDDEN, !show);
+	lv_obj_set_flag(strike_middle_label, LV_OBJ_FLAG_HIDDEN, !show);
 }
 
 /* lfo tab: the three arcs and their labels */
@@ -1108,6 +1154,21 @@ static void tilt_event_cb(lv_event_t * event)
 	tiltTarget = (v < 0) ? (float)(-v) / 100.0f : (float)(-v) / 200.0f;
 }
 
+static void strike_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	const int32_t v = lv_slider_get_value(slider);          // 0 = off, 1 .. 100 = edge .. middle
+	if (v == 0)
+	{
+		strikeDepthTarget = 0.0f;                           // off: the position stays, the weighting fades out
+	}
+	else
+	{
+		strikeDepthTarget = 1.0f;
+		strikePosTarget = 0.03f + 0.47f * (float)(v - 1) / 99.0f;  // 0.03 (near the edge) .. 0.5 (middle)
+	}
+}
+
 static void spread_event_cb(lv_event_t * event)
 {
 	lv_obj_t * slider = lv_event_get_target_obj(event);
@@ -1184,6 +1245,7 @@ void GUI_setControl(gui_control_t control, uint8_t value)
 		case GUI_CTRL_VOLUME:     set_widget_from_midi(volume_arc, value);      break;
 		case GUI_CTRL_MATERIAL:   set_widget_from_midi(material_slider, value); break;
 		case GUI_CTRL_TILT:       set_widget_from_midi(tilt_slider, value);     break;
+		case GUI_CTRL_STRIKE:     set_widget_from_midi(strike_slider, value);   break;
 		case GUI_CTRL_SPREAD:     set_widget_from_midi(spread_slider, value);   break;
 		case GUI_CTRL_MOTION:     set_widget_from_midi(motion_slider, value);   break;
 		case GUI_CTRL_LFO_SPEED:  set_widget_from_midi(lfo_speed_arc, value);   break;

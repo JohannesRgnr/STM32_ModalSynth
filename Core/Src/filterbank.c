@@ -119,6 +119,8 @@ void filterbank_init(filterbank_t *f, const spectrum_t *s)
 
     f->material = 0.0f;             // 0 = constant Q (original behaviour)
     f->tilt = 0.0f;                 // 0 = original strike levels
+    f->strikePos = 0.5f;            // middle (only heard when strikeDepth > 0)
+    f->strikeDepth = 0.0f;          // off
     f->spread = 0.0f;               // 0 = mono (the original output)
 
     f->panRate = 0.0f;              // 0 = still
@@ -181,6 +183,19 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
 {
     const float r = expf(-f->decay);   // damping of the fundamental (ratio 1)
 
+    // strike position: partial n (1-based) is excited by |sin(n * pi * pos)|, as on a string or bar.
+    // Normalised so that the strongest band keeps its level, then blended in by strikeDepth.
+    float strikeW[BANDS];
+    float strikeMax = 1e-6f;
+    for (int i = 0; i < BANDS; i++)
+    {
+        const float turns = 0.5f * (float)(i + 1) * f->strikePos;     // sin(pi x) = sin(2 pi * x/2)
+        const float frac  = turns - floorf(turns);
+        strikeW[i] = fabsf(sine_u32((uint32_t)(frac * 4294967296.0f)));
+        if (strikeW[i] > strikeMax)
+            strikeMax = strikeW[i];
+    }
+
     for (int i = 0; i < BANDS; i++)
     {
         reson_t *res = &reson[i];
@@ -194,7 +209,8 @@ ITCM_CODE void filterbank_update(filterbank_t *f)
         res->r = rBand;
 
         // strike tilt: gain_i = amp_i * ratio_i ^ -tilt (tilt 1 cancels the "higher bands ring louder" law)
-        f->band_effgains[i] = f->band_gains[i] * expf(-f->tilt * f->band_logratios[i]);
+        const float strike = 1.0f + f->strikeDepth * (strikeW[i] / strikeMax - 1.0f);  // 1 when off
+        f->band_effgains[i] = f->band_gains[i] * expf(-f->tilt * f->band_logratios[i]) * strike;
 
 
         // stereo position p in [-1, 1]: a wave across the partials, band i lagging i * PAN_WAVE_STEP behind band 0.

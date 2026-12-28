@@ -84,6 +84,8 @@ static float pitchBend = 0.0f;          // smoothed bend
 
 volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
 volatile float tiltTarget = 0.0f;       // written by the GUI: +1 (dark) .. -0.5 (bright)
+volatile float strikePosTarget = 0.5f;  // written by the GUI: 0.03 (near the edge) .. 0.5 (middle)
+volatile float strikeDepthTarget = 0.0f;// written by the GUI: 0 = off, 1 = on
 volatile float spreadTarget = 0.0f;     // written by the GUI: 0 (mono) .. 1 (full width)
 volatile float panRateTarget = 0.0f;    // written by the GUI: pan motion rate in Hz, 0 = still
 volatile float bandLevel[BANDS];        // written by the audio side once per block, read by the GUI (bars)
@@ -130,6 +132,8 @@ ITCM_CODE static void controlUpdate(void)
     // material: smoothed with the same time constant as the glide, so the same coefficient
     filterbank.material += (materialTarget - filterbank.material) * glideCoef;
     filterbank.tilt     += (tiltTarget     - filterbank.tilt)     * glideCoef;
+    filterbank.strikePos   += (strikePosTarget   - filterbank.strikePos)   * glideCoef;
+    filterbank.strikeDepth += (strikeDepthTarget - filterbank.strikeDepth) * glideCoef;  // off <-> on: 30 ms crossfade
     filterbank.spread   += (spreadTarget   - filterbank.spread)   * glideCoef;
     // pan motion: no smoothing needed, the phases stay continuous when the rate changes
     filterbank.panRate = panRateTarget;

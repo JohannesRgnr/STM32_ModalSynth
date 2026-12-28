@@ -57,6 +57,7 @@ but not used yet.
 | 18 | general purpose 3 | reverb time | 0 … 1 |
 | 19 | general purpose 4 | reverb feedback | 0 … 1 |
 | 20 | (undefined) | pan motion (travelling wave) | 0 = still, then 0.02 … 2 Hz |
+| 70 | | sound variation → strike position| 0 = off, then edge … middle|
 | 71 | resonance | material: frequency-dependent damping | 0 = glass, 64 = neutral, 127 = wood |
 | 72 | release time | decay | short … long (the same range as a tap's height) |
 | 74 | brightness | strike tilt | 0 = dark, 64 = neutral, 127 = bright |

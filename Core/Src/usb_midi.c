@@ -119,6 +119,7 @@ static const struct { uint8_t cc; gui_control_t control; } cc_map[] =
     { 18, GUI_CTRL_RVB_TIME   },    // general purpose 3
     { 19, GUI_CTRL_RVB_FBK    },    // general purpose 4
     { 20, GUI_CTRL_MOTION     },    // undefined          -> pan motion
+    { 70, GUI_CTRL_STRIKE     },    // sound variation    -> strike position
     { 71, GUI_CTRL_MATERIAL   },    // resonance          -> material
     { 72, GUI_CTRL_DECAY      },    // release time       -> decay
     { 74, GUI_CTRL_TILT       },    // brightness         -> tilt
