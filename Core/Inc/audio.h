@@ -25,8 +25,13 @@ extern SAI_HandleTypeDef haudio_in_sai;
 #define BUFFER_SIZE_DIV_2   (BUFFER_SIZE/2)
 #define BUFFER_SIZE_DIV_4   (BUFFER_SIZE/4)
 
-#define INITIAL_VOLUME      80              // initial volume level.. TODO: give user control of the volume
+#define INITIAL_VOLUME      80              // initial volume level
 
+
+#define GLIDE_TIME          0.03f           // default pitch glide time constant (s): finger slides, bend smoothing
+
+/** Pitch bend from MIDI, as a log frequency ratio (ln 2 / 12 per semitone) */
+extern volatile float pitchBendTarget;
 
 
 //
@@ -48,6 +53,14 @@ void AUDIO_Init();
  * @param samples
  */
 void audioBlock(int16_t *output, int32_t samples);
+
+
+/**
+ * @brief Set the time constant of the pitch glide towards freq.dst (GLIDE_TIME by default; longer for legato).
+ *        Call from the main loop; the audio side picks it up at the next control update.
+ * @param seconds time constant of the one-pole glide
+ */
+void AUDIO_SetPitchGlideTime(float seconds);
 
 
 

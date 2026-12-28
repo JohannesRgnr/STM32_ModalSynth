@@ -14,6 +14,7 @@
 #include "lcd.h"
 #include "tft.h"
 #include "filterbank.h"
+#include "audio.h"
 
 
 /*********************
@@ -141,6 +142,7 @@ static void GUI_triggerArea(uint16_t x, uint16_t y, uint8_t state, lv_indev_data
 	if (state == 0)                 // new single finger touch
 	{
 		freqJump = 1;               // new note: audio side jumps, no glide
+		AUDIO_SetPitchGlideTime(GLIDE_TIME);   // finger slides: the short glide (MIDI legato may have changed it)
 		Trigger_Note(&exciterAmp);
 	}
 }

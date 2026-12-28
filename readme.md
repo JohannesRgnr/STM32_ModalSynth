@@ -15,7 +15,7 @@
 ### TODO:
 - [x] 2nd GUI page for effects settings
 - [ ] Load new spectra definitions via SD Card
-- [ ] USB device mode for MIDI control
+- [x] USB device mode for MIDI control
 - [x] double buffering to prevent display flickering
 
 _____________________________________________________

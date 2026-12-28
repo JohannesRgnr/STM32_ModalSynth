@@ -20,6 +20,7 @@
 #include "consts.h"
 #include "stm32f769i_discovery_audio.h"
 #include "touchpad.h"
+#include "usb_midi.h"
 // #include "touchscreen.h"
 
 static void GUI_mainScreen();
@@ -44,6 +45,7 @@ static void material_event_cb(lv_event_t * event);
 static void tilt_event_cb(lv_event_t * event);
 static void spread_event_cb(lv_event_t * event);
 static void motion_event_cb(lv_event_t * event);
+static void bend_event_cb(lv_event_t * event);
 static void show_main_controls(bool show);
 static void show_timbre_controls(bool show);
 static void show_lfo_controls(bool show);
@@ -120,6 +122,19 @@ lv_obj_t * tilt_label;
 lv_obj_t * tilt_dark_label;
 lv_obj_t * tilt_bright_label;
 
+
+/* controls that MIDI CCs can move (see GUI_setControl) */
+static lv_obj_t * delay_time_arc;
+static lv_obj_t * delay_fbk_arc;
+static lv_obj_t * delay_drywet_arc;
+static lv_obj_t * rvb_time_arc;
+static lv_obj_t * rvb_fbk_arc;
+static lv_obj_t * rvb_drywet_arc;
+static lv_obj_t * volume_arc;
+static lv_obj_t * spread_slider;
+static lv_obj_t * motion_slider;
+static lv_obj_t * bend_label;          // title of the bend range row, shows the value
+
 uint8_t active_tab;
 uint8_t active_presetA, active_presetB;
 
@@ -155,6 +170,7 @@ static void GUI_refreshCpuLoad(lv_timer_t * timer)
 	const int avg  = (int)(100.0f * audioLoadAvg  + 0.5f);
 	const int peak = (int)(100.0f * audioLoadPeak + 0.5f);
 	audioLoadPeak = 0.0f;   // restart peak hold for the next period
+
 	lv_label_set_text_fmt(cpuLoad_label, "audio %d%%  peak %d%%", avg, peak);
 }
 
@@ -536,14 +552,6 @@ static void GUI_effectsScreen()
 	tabview_effects = lv_tabview_create(scr_effects);
 	create_tabview(tabview_effects);
 
-	lv_obj_t * delay_time_arc;
-	lv_obj_t * delay_fbk_arc;
-	lv_obj_t * delay_drywet_arc;
-
-	lv_obj_t * rvb_time_arc;
-	lv_obj_t * rvb_fbk_arc;
-	lv_obj_t * rvb_drywet_arc;
-
 	/*Create trig area*/
 	lv_obj_t * trigAreaEffects = lv_obj_create(scr_effects);
 	lv_obj_add_style(trigAreaEffects, &trigArea_style, 0);
@@ -691,7 +699,7 @@ static void GUI_settingsScreen()
 	create_tabview(tabview_settings);
 
 
-	lv_obj_t * volume_arc = lv_arc_create(scr_settings);
+	volume_arc = lv_arc_create(scr_settings);
 	lv_obj_set_size(volume_arc, 160, 160);
 	lv_obj_align(volume_arc, LV_ALIGN_LEFT_MID, 60, TABRHEIGHT / 2);   // left, centred in the area below the tab bar
 	lv_arc_set_min_value(volume_arc, 0);
@@ -710,9 +718,9 @@ static void GUI_settingsScreen()
 	lv_obj_add_event_cb(volume_arc, volume_event_cb, LV_EVENT_VALUE_CHANGED, lv_arc_get_value);
 
 	/* stereo spread: 0 = all partials centred (mono), 100 = partials alternately left / right, full width */
-	lv_obj_t * spread_slider = lv_slider_create(scr_settings);
+	spread_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(spread_slider, 280, 12);
-	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 - 40);  // upper row, 40 px above the volume arc's centre
+	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 - 90);  // upper row, 90 px above the volume arc's centre
 	lv_slider_set_range(spread_slider, 0, 100);
 	lv_slider_set_value(spread_slider, 0, LV_ANIM_OFF);
 	lv_obj_set_ext_click_area(spread_slider, 14);
@@ -740,9 +748,9 @@ static void GUI_settingsScreen()
 	lv_obj_align_to(spread_label, spread_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
 
 	/* pan motion: 0 = still, then 0.02 .. 2 Hz (exponential); the partials turn around their positions */
-	lv_obj_t * motion_slider = lv_slider_create(scr_settings);
+	motion_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(motion_slider, 280, 12);
-	lv_obj_align(motion_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 + 50);  // lower row
+	lv_obj_align(motion_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2);       // middle row, level with the arc's centre
 	lv_slider_set_range(motion_slider, 0, 100);
 	lv_slider_set_value(motion_slider, 0, LV_ANIM_OFF);
 	lv_obj_set_ext_click_area(motion_slider, 14);
@@ -768,6 +776,36 @@ static void GUI_settingsScreen()
 	lv_obj_set_style_text_font(motion_label, &lv_font_montserrat_20, 0);
 	lv_obj_set_style_text_color(motion_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
 	lv_obj_align_to(motion_label, motion_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
+
+	/* pitch bend range for MIDI: +-1 .. +-12 semitones */
+	lv_obj_t * bend_slider = lv_slider_create(scr_settings);
+	lv_obj_set_size(bend_slider, 280, 12);
+	lv_obj_align(bend_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 + 90);   // lower row
+	lv_slider_set_range(bend_slider, 1, 12);
+	lv_slider_set_value(bend_slider, 2, LV_ANIM_OFF);                        // the MIDI default, +-2
+	lv_obj_set_ext_click_area(bend_slider, 14);
+	lv_obj_set_style_bg_color(bend_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(bend_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(bend_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(bend_slider, bend_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	lv_obj_t * bend_min_label = lv_label_create(scr_settings);
+	lv_label_set_text(bend_min_label, "1");
+	lv_obj_set_style_text_font(bend_min_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(bend_min_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(bend_min_label, bend_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	lv_obj_t * bend_max_label = lv_label_create(scr_settings);
+	lv_label_set_text(bend_max_label, "12");
+	lv_obj_set_style_text_font(bend_max_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(bend_max_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(bend_max_label, bend_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	bend_label = lv_label_create(scr_settings);
+	lv_label_set_text(bend_label, "bend +/-2");
+	lv_obj_set_style_text_font(bend_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(bend_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(bend_label, bend_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);          // centred, 16 px above the slider
 }
 
 
@@ -1082,6 +1120,94 @@ static void motion_event_cb(lv_event_t * event)
 	const int32_t v = lv_slider_get_value(slider);                  // 0 .. 100
 	// 0 = still; 1 .. 100 -> 0.02 .. 2 Hz, exponential (equal steps = equal speed ratios)
 	panRateTarget = (v == 0) ? 0.0f : 0.02f * powf(100.0f, (float)v / 100.0f);
+}
+
+static void bend_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	const int32_t v = lv_slider_get_value(slider);                  // 1 .. 12 semitones
+	USB_MIDI_SetBendRange((int)v);
+	lv_label_set_text_fmt(bend_label, "bend +/-%d", (int)v);
+	lv_obj_align_to(bend_label, slider, LV_ALIGN_OUT_TOP_MID, 0, -16);   // re-centre: "+/-12" is wider
+}
+
+
+/************* MIDI control changes ************/
+
+/**
+ * Move a slider or arc to a MIDI value and run its own callback, as if the user had moved it:
+ * the parameter, any label and the screen all follow, through the same code as a touch.
+ * Symmetric ranges (-max .. +max) have their centre at MIDI value 64.
+ */
+static void set_widget_from_midi(lv_obj_t * obj, uint8_t value)
+{
+	if (obj == NULL)
+		return;
+
+	const bool is_arc = lv_obj_check_type(obj, &lv_arc_class);
+	const int32_t min = is_arc ? lv_arc_get_min_value(obj) : lv_slider_get_min_value(obj);
+	const int32_t max = is_arc ? lv_arc_get_max_value(obj) : lv_slider_get_max_value(obj);
+
+	int32_t v;
+	if (min == -max)
+		v = ((int32_t)value - 64) * max / 63;                   // 0 -> -max, 64 -> 0, 127 -> +max
+	else
+		v = min + ((max - min) * (int32_t)value + 63) / 127;    // 0 -> min, 127 -> max, rounded
+	v = (v < min) ? min : (v > max) ? max : v;
+
+	if (is_arc)
+		lv_arc_set_value(obj, v);
+	else
+		lv_slider_set_value(obj, v, LV_ANIM_OFF);
+
+	lv_obj_send_event(obj, LV_EVENT_VALUE_CHANGED, NULL);      // runs the control's own callback
+}
+
+void GUI_setControl(gui_control_t control, uint8_t value)
+{
+	switch (control)
+	{
+		case GUI_CTRL_MORPH:
+		{
+			// no widget: the same as a finger in the partials area
+			const float xfade = (float)value / 127.0f;
+			spectrum_xfade(&spectrum, xfade);
+			filterbank_spectrumLoad(&filterbank, &spectrum);
+			GUI_refreshMorphCursor(xfade);
+			break;
+		}
+		case GUI_CTRL_DECAY:
+			// no widget: the same range as the height of a tap in the trigger area (5 short .. 10 long)
+			filterbank.decay = 5.0f + 5.0f * (float)value / 127.0f;
+			break;
+
+		case GUI_CTRL_VOLUME:     set_widget_from_midi(volume_arc, value);      break;
+		case GUI_CTRL_MATERIAL:   set_widget_from_midi(material_slider, value); break;
+		case GUI_CTRL_TILT:       set_widget_from_midi(tilt_slider, value);     break;
+		case GUI_CTRL_SPREAD:     set_widget_from_midi(spread_slider, value);   break;
+		case GUI_CTRL_MOTION:     set_widget_from_midi(motion_slider, value);   break;
+		case GUI_CTRL_LFO_SPEED:  set_widget_from_midi(lfo_speed_arc, value);   break;
+		case GUI_CTRL_LFO_AMP:    set_widget_from_midi(lfo_amp_arc, value);     break;
+		case GUI_CTRL_LFO_PHASE:  set_widget_from_midi(lfo_phase_arc, value);   break;
+		case GUI_CTRL_DELAY_TIME: set_widget_from_midi(delay_time_arc, value);  break;
+		case GUI_CTRL_DELAY_FBK:  set_widget_from_midi(delay_fbk_arc, value);   break;
+		case GUI_CTRL_DELAY_WET:  set_widget_from_midi(delay_drywet_arc, value);break;
+		case GUI_CTRL_RVB_TIME:   set_widget_from_midi(rvb_time_arc, value);    break;
+		case GUI_CTRL_RVB_FBK:    set_widget_from_midi(rvb_fbk_arc, value);     break;
+		case GUI_CTRL_RVB_AMOUNT: set_widget_from_midi(rvb_drywet_arc, value);  break;
+		default: break;
+	}
+}
+
+
+void GUI_selectSpectrum(uint8_t side, uint8_t index)
+{
+	lv_obj_t * dropdown = side ? spectrum_b : spectrum_a;
+	if (dropdown == NULL || index >= lv_dropdown_get_option_count(dropdown))
+		return;                                                 // no such spectrum: ignore
+
+	lv_dropdown_set_selected(dropdown, index);
+	lv_obj_send_event(dropdown, LV_EVENT_VALUE_CHANGED, NULL);  // runs the dropdown's own callback
 }
 
 /**

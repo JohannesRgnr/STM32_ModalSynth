@@ -70,29 +70,27 @@
 
 
 void GUI_Init();
-// static void GUI_mainScreen();
-// static void GUI_effectsScreen();
-// static void GUI_settingsScreen();
-//
-// static void tabview_event_cb(lv_event_t * event);
-// static void spectrum_a_event_cb(lv_event_t * event);
-// static void spectrum_b_event_cb(lv_event_t * event);
-// static void lfo_speed_event_cb(lv_event_t * event);
-// static void lfo_amp_event_cb(lv_event_t * event);
-// static void lfo_phase_event_cb(lv_event_t * event);
-// static void delay_time_event_cb(lv_event_t * event);
-// static void delay_fbk_event_cb(lv_event_t * event);
-// static void delay_drywet_event_cb(lv_event_t * event);
-// static void rvb_time_event_cb(lv_event_t * event);
-// static void rvb_fbk_event_cb(lv_event_t * event);
-// static void rvb_amount_event_cb(lv_event_t * event);
-// static void volume_event_cb(lv_event_t * event);
-
 void GUI_refreshPartials(lv_timer_t * timer);
 void GUI_refreshMorphCursor(float xfade);
-// static void create_tabview(lv_obj_t * tabview);
 
 
+/** Parameters that a MIDI control change can set (mapping from CC numbers in usb_midi.c) */
+typedef enum
+{
+ GUI_CTRL_MORPH, GUI_CTRL_DECAY, GUI_CTRL_VOLUME,
+ GUI_CTRL_MATERIAL, GUI_CTRL_TILT, GUI_CTRL_SPREAD, GUI_CTRL_MOTION,
+ GUI_CTRL_LFO_SPEED, GUI_CTRL_LFO_AMP, GUI_CTRL_LFO_PHASE,
+ GUI_CTRL_DELAY_TIME, GUI_CTRL_DELAY_FBK, GUI_CTRL_DELAY_WET,
+ GUI_CTRL_RVB_TIME, GUI_CTRL_RVB_FBK, GUI_CTRL_RVB_AMOUNT
+} gui_control_t;
+
+/** Set a parameter from a MIDI value 0..127; the matching control on screen follows. Main loop only (LVGL). */
+void GUI_setControl(gui_control_t control, uint8_t value);
+
+
+/** Select spectrum number index (0 = first in the list) for side A (side 0) or B (side 1), as the dropdown would.
+    Out-of-range numbers are ignored. Main loop only (LVGL). */
+void GUI_selectSpectrum(uint8_t side, uint8_t index);
 
 
 #endif //MODAL_SYNTH_LCD_H

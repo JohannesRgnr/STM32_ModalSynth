@@ -69,11 +69,19 @@ float lfo_phaseShift = 0.1f;
 
 /** Pitch glide / control rate **/
 #define CTRL_BLOCK      32          // samples between filter coefficient updates (must divide the block size)
-#define GLIDE_TIME      0.03f       // pitch smoothing time constant, in seconds
+
+/* Pitch limits: the frequencies of MIDI notes 0 and 127 (as log frequency), applied after the bend */
+#define LOG_PITCH_MIN   2.10119f    // ln(8.1758 Hz)
+#define LOG_PITCH_MAX   9.43699f    // ln(12543.85 Hz)
 
 volatile uint8_t freqJump = 1;      // set by the GUI on a new note: jump to freq.dst instead of gliding
 static float logFreq;               // current (smoothed) pitch, as log(frequency)
 static float glideCoef;             // one-pole smoothing coefficient, per control block
+
+static volatile float pitchGlideCoef;   // the pitch glide's own coefficient: GLIDE_TIME, or longer for legato
+volatile float pitchBendTarget = 0.0f;  // written by MIDI: bend as log frequency ratio
+static float pitchBend = 0.0f;          // smoothed bend
+
 volatile float materialTarget = 0.0f;   // written by the GUI: -1 (glass) .. +1 (wood)
 volatile float tiltTarget = 0.0f;       // written by the GUI: +1 (dark) .. -0.5 (bright)
 volatile float spreadTarget = 0.0f;     // written by the GUI: 0 (mono) .. 1 (full width)
@@ -108,10 +116,16 @@ ITCM_CODE static void controlUpdate(void)
     }
     else
     {
-        logFreq += (target - logFreq) * glideCoef;
+        logFreq += (target - logFreq) * pitchGlideCoef;    // portamento: its own time
     }
 
-    freq.val = expf(logFreq);
+    // pitch bend: a separate offset with the short glide, so bends stay quick even during a slow legato glide
+    pitchBend += (pitchBendTarget - pitchBend) * glideCoef;
+
+    float logPitch = logFreq + pitchBend;
+    logPitch = (logPitch < LOG_PITCH_MIN) ? LOG_PITCH_MIN : (logPitch > LOG_PITCH_MAX) ? LOG_PITCH_MAX : logPitch;
+
+    freq.val = expf(logPitch);
     filterbank.freq = freq.val;
     // material: smoothed with the same time constant as the glide, so the same coefficient
     filterbank.material += (materialTarget - filterbank.material) * glideCoef;
@@ -127,6 +141,13 @@ ITCM_CODE static void controlUpdate(void)
     filterbank_shadowSync();
 #endif
 }
+
+
+void AUDIO_SetPitchGlideTime(float seconds)
+{
+    pitchGlideCoef = 1.0f - expf(-(float)CTRL_BLOCK / (seconds * FS));
+}
+
 
 /**
  * @brief Init audio
@@ -154,6 +175,7 @@ void AUDIO_Init()
     freq.val = freq.dst = 110.f;
     freqJump = 1;
     glideCoef = 1.0f - expf(-(float)CTRL_BLOCK / (GLIDE_TIME * FS));
+    pitchGlideCoef = glideCoef;
 
     CycleCounter_Init();
 
