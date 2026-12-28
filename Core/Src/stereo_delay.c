@@ -11,6 +11,8 @@
 #include "filters.h"
 #include "help_func.h"
 #include "memsections.h"
+#include "consts.h"         // FS
+#include <math.h>
 
 static float		delaylineL[DELAY_BUFF_SIZE];
 static float		delaylineR[DELAY_BUFF_SIZE];
@@ -22,6 +24,13 @@ static int16_t		delaylineInt16R[DELAY_BUFF_SIZE];
 float delay_feedback	= INIT_FEEDB;
 float delay_wet			= INIT_DELAY_WET;
 uint32_t delay_time		= INIT_DELAY_TIME;
+
+
+/* Tape-style glide of the delay time: the read position follows delay_time smoothly (one-pole per sample),
+   read with linear interpolation between samples. */
+#define DELAY_GLIDE_TIME	0.1f                    // time constant of the glide, in seconds
+static float delaySmooth;                           // current (fractional) delay, in samples
+static float delayGlideCoef;
 
 ZDFLP_t lp_L;
 
@@ -35,6 +44,9 @@ void Delay_init(void)
 	mask = DELAY_BUFF_SIZE - 1;
 	writePointerL = 0;
 	writePointerR = 0;
+
+	delaySmooth    = (float)delay_time;
+	delayGlideCoef = 1.0f - expf(-1.0f / (DELAY_GLIDE_TIME * FS));
 
 	SVF_LP_init(&lp_L); // init LPs in the feedback path at 2kHz with gentle resonance
 }
@@ -75,16 +87,19 @@ ITCM_CODE static void DelayInt16_writeBufferR(float value)
 }
 
 
-ITCM_CODE static float DelayInt16_readBufferL(uint32_t delay)
+/**
+ * Read a delay line at a fractional delay (linear interpolation between the two neighbouring samples)
+ * @param line delay line
+ * @param writePointer position of the newest sample
+ * @param delay delay in samples, >= 0, < DELAY_BUFF_SIZE - 1
+ */
+ITCM_CODE static inline float DelayInt16_readFrac(const int16_t *line, uint32_t writePointer, float delay)
 {
-	uint32_t readPointer = (writePointerL - delay);
-	return ONEOVER16BITS * (float)delaylineInt16L[readPointer & mask];
-}
-
-ITCM_CODE static float DelayInt16_readBufferR(uint32_t delay)
-{
-	uint32_t readPointer = (writePointerR - delay);
-	return ONEOVER16BITS * (float)delaylineInt16R[readPointer & mask];
+	const uint32_t n    = (uint32_t)delay;
+	const float    frac = delay - (float)n;
+	const float    a    = (float)line[(writePointer - n) & mask];       // newer sample
+	const float    b    = (float)line[(writePointer - n - 1) & mask];   // one older
+	return ONEOVER16BITS * (a + frac * (b - a));
 }
 
 
@@ -128,10 +143,15 @@ ITCM_CODE void DelayInt16_process(float inputL, float inputR, uint32_t delay, fl
 {
 	const float inputMono = 0.5f * (inputL + inputR);     // feeds the ping-pong lines (= the old mono input at spread 0)
 
+	/***************************** delay time glide ***********************************/
+	if (delay > DELAY_BUFF_SIZE - 2)
+		delay = DELAY_BUFF_SIZE - 2;                        // keep the interpolation inside the buffer
+	delaySmooth += ((float)delay - delaySmooth) * delayGlideCoef;
+
 	/***************************** read from delay line *******************************/
-	// Without interpolation.. delay time truncated to integer samples
-	float delayedSampleL = SoftClip(SVF_LP_compute(&lp_L,DelayInt16_readBufferL(delay)));
-	float delayedSampleR = SoftClip(DelayInt16_readBufferR(delay));
+	// fractional delay, linear interpolation: smooth when the time changes
+	float delayedSampleL = SoftClip(SVF_LP_compute(&lp_L, DelayInt16_readFrac(delaylineInt16L, writePointerL, delaySmooth)));
+	float delayedSampleR = SoftClip(DelayInt16_readFrac(delaylineInt16R, writePointerR, delaySmooth));
 
 	/***************************** dry/wet mix and output *****************************/
 	float outputSampleL = Crossfade(inputL, delayedSampleL, delay_wet);
