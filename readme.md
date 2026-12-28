@@ -11,7 +11,7 @@
 - Touchscreen support, LVGL-based GUI
 
 
-![GUI](IMG_0762.jpg "GUI")
+![GUI](IMG_0895.jpg "GUI")
 
 
 ### TODO:
