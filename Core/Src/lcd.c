@@ -467,7 +467,7 @@ static void decorate_trigger_area(trig_deco_t * d, lv_obj_t * area)
 	lv_obj_set_style_pad_all(area, 0, 0);
 	lv_obj_add_event_cb(area, trig_draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);
 
-	static const char * names[] = { "C2", "C3", "C4", "C5", "C6" };
+	static const char * names[] = { "C1", "C2", "C3", "C4", "C5" };   // MIDI 60 = C3
 	for (int i = 0; i < 5; i++)
 		trig_label(area, names[i], LV_ALIGN_BOTTOM_LEFT, trig_note_x((float)(36 + 12 * i)) + 4, -6);
 	trig_label(area, "long",  LV_ALIGN_TOP_LEFT,    8,  6);        // y = decay: long at the top
