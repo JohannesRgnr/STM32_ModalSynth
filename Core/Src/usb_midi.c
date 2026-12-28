@@ -22,6 +22,39 @@ extern volatile uint8_t freqJump;
 /** Velocity range: velocity 127 = a full strike (like a tap), velocity 1 = VELOCITY_RANGE_DB quieter */
 #define VELOCITY_RANGE_DB   40.0f
 
+
+/** Pitch limits: the frequencies of MIDI notes 0 and 127, so a bend can't push the pitch out of range */
+#define PITCH_MIN_HZ        8.1758f
+#define PITCH_MAX_HZ        12543.85f
+
+/* Pitch bend state */
+static float bendRange = 2.0f;      // semitones up and down (1..12, set from the settings tab)
+static float bendNorm  = 0.0f;      // last bend wheel position, -1 .. +1
+static float pitchBase = 0.0f;      // the unbent pitch of the sounding note (Hz)
+static float pitchSent = 0.0f;      // the last value this file wrote into freq.dst
+
+/**
+ * Set the target pitch = unbent pitch * bend, clamped to the MIDI note range.
+ * If freq.dst changed since our last write, a tap set a new (unbent) pitch: it becomes the base.
+ */
+static void apply_pitch(void)
+{
+    if (freq.dst != pitchSent)
+        pitchBase = freq.dst;
+
+    float f = pitchBase * exp2f(bendRange * bendNorm / 12.0f);
+    f = (f < PITCH_MIN_HZ) ? PITCH_MIN_HZ : (f > PITCH_MAX_HZ) ? PITCH_MAX_HZ : f;
+
+    freq.dst  = f;                  // the audio side glides there (30 ms)
+    pitchSent = f;
+}
+
+void USB_MIDI_SetBendRange(int semitones)
+{
+    bendRange = (float)((semitones < 1) ? 1 : (semitones > 12) ? 12 : semitones);
+    apply_pitch();                  // a held bend follows the new range at once
+}
+
 volatile uint32_t midiRxCount = 0;
 
 /**
@@ -131,9 +164,22 @@ static void midi_noteOn(uint8_t note, uint8_t velocity)
     const float dB    = -VELOCITY_RANGE_DB * (127.0f - (float)velocity) / 126.0f;
     const float level = powf(10.0f, dB / 40.0f);
 
-    freq.dst = mtof((float)note);   // the audio side picks it up at the next control update
+    pitchBase = mtof((float)note);
+    pitchSent = freq.dst;           // so that apply_pitch keeps the new base
+    apply_pitch();                  // includes a held bend; the audio side picks it up at the next control update
     freqJump = 1;                   // new note: jump, no glide
     Trigger_NoteLevel(&exciterAmp, level);
+}
+
+/**
+ * Pitch bend: shift the sounding pitch (from MIDI or from a tap) by up to +-bendRange semitones.
+ * The pitch glides there (the audio side's 30 ms glide), so bend steps are smooth.
+ * @param value 14-bit bend value, 0..16383, center 8192
+ */
+static void midi_pitchBend(uint16_t value)
+{
+    bendNorm = ((float)value - 8192.0f) / 8192.0f;      // -1 .. +0.9999
+    apply_pitch();
 }
 
 void USB_MIDI_Task(void)
@@ -158,6 +204,9 @@ void USB_MIDI_Task(void)
             break;
         case 0xB:                                   // control change
             midi_controlChange(packet[2], packet[3]);
+            break;
+        case 0xE:                                   // pitch bend: LSB, MSB (7 bits each)
+            midi_pitchBend((uint16_t)(packet[2] | (packet[3] << 7)));
             break;
         case 0x8:                                   // note-off: ignored
         default:                                    // everything else: for now ignored

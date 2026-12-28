@@ -20,7 +20,7 @@
 #include "consts.h"
 #include "stm32f769i_discovery_audio.h"
 #include "touchpad.h"
-#include "usb_midi.h"     // midiRxCount (test counter)
+#include "usb_midi.h"
 // #include "touchscreen.h"
 
 static void GUI_mainScreen();
@@ -45,6 +45,7 @@ static void material_event_cb(lv_event_t * event);
 static void tilt_event_cb(lv_event_t * event);
 static void spread_event_cb(lv_event_t * event);
 static void motion_event_cb(lv_event_t * event);
+static void bend_event_cb(lv_event_t * event);
 static void show_main_controls(bool show);
 static void show_timbre_controls(bool show);
 static void show_lfo_controls(bool show);
@@ -132,6 +133,7 @@ static lv_obj_t * rvb_drywet_arc;
 static lv_obj_t * volume_arc;
 static lv_obj_t * spread_slider;
 static lv_obj_t * motion_slider;
+static lv_obj_t * bend_label;          // title of the bend range row, shows the value
 
 uint8_t active_tab;
 uint8_t active_presetA, active_presetB;
@@ -720,7 +722,7 @@ static void GUI_settingsScreen()
 	/* stereo spread: 0 = all partials centred (mono), 100 = partials alternately left / right, full width */
 	spread_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(spread_slider, 280, 12);
-	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 - 40);  // upper row, 40 px above the volume arc's centre
+	lv_obj_align(spread_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 - 90);  // upper row, 90 px above the volume arc's centre
 	lv_slider_set_range(spread_slider, 0, 100);
 	lv_slider_set_value(spread_slider, 0, LV_ANIM_OFF);
 	lv_obj_set_ext_click_area(spread_slider, 14);
@@ -750,7 +752,7 @@ static void GUI_settingsScreen()
 	/* pan motion: 0 = still, then 0.02 .. 2 Hz (exponential); the partials turn around their positions */
 	motion_slider = lv_slider_create(scr_settings);
 	lv_obj_set_size(motion_slider, 280, 12);
-	lv_obj_align(motion_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 + 50);  // lower row
+	lv_obj_align(motion_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2);       // middle row, level with the arc's centre
 	lv_slider_set_range(motion_slider, 0, 100);
 	lv_slider_set_value(motion_slider, 0, LV_ANIM_OFF);
 	lv_obj_set_ext_click_area(motion_slider, 14);
@@ -776,6 +778,36 @@ static void GUI_settingsScreen()
 	lv_obj_set_style_text_font(motion_label, &lv_font_montserrat_20, 0);
 	lv_obj_set_style_text_color(motion_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
 	lv_obj_align_to(motion_label, motion_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);      // centred, 16 px above the slider
+
+	/* pitch bend range for MIDI: +-1 .. +-12 semitones */
+	lv_obj_t * bend_slider = lv_slider_create(scr_settings);
+	lv_obj_set_size(bend_slider, 280, 12);
+	lv_obj_align(bend_slider, LV_ALIGN_LEFT_MID, 380, TABRHEIGHT / 2 + 90);   // lower row
+	lv_slider_set_range(bend_slider, 1, 12);
+	lv_slider_set_value(bend_slider, 2, LV_ANIM_OFF);                        // the MIDI default, +-2
+	lv_obj_set_ext_click_area(bend_slider, 14);
+	lv_obj_set_style_bg_color(bend_slider, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(bend_slider, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(bend_slider, lv_palette_lighten(LV_PALETTE_GREY, 1), LV_PART_KNOB);
+	lv_obj_add_event_cb(bend_slider, bend_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	lv_obj_t * bend_min_label = lv_label_create(scr_settings);
+	lv_label_set_text(bend_min_label, "1");
+	lv_obj_set_style_text_font(bend_min_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(bend_min_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(bend_min_label, bend_slider, LV_ALIGN_OUT_LEFT_MID, -14, 0);
+
+	lv_obj_t * bend_max_label = lv_label_create(scr_settings);
+	lv_label_set_text(bend_max_label, "12");
+	lv_obj_set_style_text_font(bend_max_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(bend_max_label, lv_palette_darken(LV_PALETTE_GREY, 1), 0);
+	lv_obj_align_to(bend_max_label, bend_slider, LV_ALIGN_OUT_RIGHT_MID, 14, 0);
+
+	bend_label = lv_label_create(scr_settings);
+	lv_label_set_text(bend_label, "bend +/-2");
+	lv_obj_set_style_text_font(bend_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(bend_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(bend_label, bend_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);          // centred, 16 px above the slider
 }
 
 
@@ -1090,6 +1122,15 @@ static void motion_event_cb(lv_event_t * event)
 	const int32_t v = lv_slider_get_value(slider);                  // 0 .. 100
 	// 0 = still; 1 .. 100 -> 0.02 .. 2 Hz, exponential (equal steps = equal speed ratios)
 	panRateTarget = (v == 0) ? 0.0f : 0.02f * powf(100.0f, (float)v / 100.0f);
+}
+
+static void bend_event_cb(lv_event_t * event)
+{
+	lv_obj_t * slider = lv_event_get_target_obj(event);
+	const int32_t v = lv_slider_get_value(slider);                  // 1 .. 12 semitones
+	USB_MIDI_SetBendRange((int)v);
+	lv_label_set_text_fmt(bend_label, "bend +/-%d", (int)v);
+	lv_obj_align_to(bend_label, slider, LV_ALIGN_OUT_TOP_MID, 0, -16);   // re-centre: "+/-12" is wider
 }
 
 

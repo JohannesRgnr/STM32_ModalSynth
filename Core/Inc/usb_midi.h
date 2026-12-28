@@ -16,6 +16,9 @@ void USB_MIDI_Task(void);
 /** USB state for testing, as four digits 0/1: stack started, bus connected (reset seen), configured by the host, high speed */
 void USB_MIDI_StatusText(char *buf, unsigned len);
 
+/** Pitch bend range in semitones up and down (clamped to 1..12). A held bend follows at once. */
+void USB_MIDI_SetBendRange(int semitones);
+
 /** Number of MIDI messages received since startup (test counter, shown on the load label) */
 extern volatile uint32_t midiRxCount;
 
