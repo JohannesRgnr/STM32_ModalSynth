@@ -8,7 +8,6 @@
 #include "usb_midi.h"
 #include "stm32f7xx_hal.h"
 #include "tusb.h"
-#include "lvgl.h"         // lv_snprintf (status text)
 #include <math.h>
 #include "help_func.h"    // line_t, mtof
 #include "exciter.h"      // Trigger_NoteLevel
@@ -47,8 +46,6 @@ static bool any_key_held(void)
 {
     return (heldKeys[0] | heldKeys[1] | heldKeys[2] | heldKeys[3]) != 0;
 }
-
-volatile uint32_t midiRxCount = 0;
 
 /**
  * ULPI interface to the USB3320 PHY: 12 pins, all on alternate function 10 (OTG_HS).
@@ -213,8 +210,6 @@ void USB_MIDI_Task(void)
     uint8_t packet[4];
     while (tud_midi_available() && tud_midi_packet_read(packet))
     {
-        midiRxCount++;
-
         switch (packet[0] & 0x0F)
         {
             case 0x9:                                   // note-on (velocity 0 = note-off)
@@ -246,12 +241,6 @@ void USB_MIDI_Task(void)
     }
 }
 
-void USB_MIDI_StatusText(char *buf, unsigned len)
-{
-    lv_snprintf(buf, len, "%d%d%d%d", tusb_inited() ? 1 : 0, tud_connected() ? 1 : 0, tud_mounted() ? 1 : 0,
-                tud_speed_get() == TUSB_SPEED_HIGH ? 1 : 0);
-}
-
 /** USB OTG HS interrupt (the name comes from the vector table in startup_stm32f769xx.s) */
 void OTG_HS_IRQHandler(void)
 {
@@ -263,3 +252,4 @@ uint32_t tusb_time_millis_api(void)
 {
     return HAL_GetTick();
 }
+ 
