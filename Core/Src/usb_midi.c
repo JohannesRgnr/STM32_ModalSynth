@@ -180,6 +180,8 @@ static void midi_noteOn(uint8_t note, uint8_t velocity)
     freq.dst = mtof((float)note);   // the audio side picks it up at the next control update
     Trigger_NoteLevel(&exciterAmp, level);
 
+    GUI_triggerNote((float)note, velocity);             // show it on the pad
+
     heldKeys[note >> 5] |= 1u << (note & 31);
 }
 

@@ -394,6 +394,232 @@ static void GUI_setScope(bool on)
 }
 
 
+/************* Trigger area: pad look, octave lines, touch feedback ************/
+#define TRIG_X              20          // screen x of the trigger areas (they span x 20 .. 780)
+#define TRIG_NOTE_LOW       24.0f       // the pitch mapping of the touch handler: screen x 0..800 -> MIDI 24..90
+#define TRIG_NOTE_HIGH      90.0f
+#define TRIG_FEEDBACK_COLOR lv_palette_main(LV_PALETTE_LIGHT_BLUE)
+
+typedef struct
+{
+	lv_obj_t * area; lv_obj_t * line; lv_obj_t * dot; lv_obj_t * ring;
+	int32_t ringX, ringY;               // centre of the current ripple (local coordinates)
+	int32_t ringOpa;                    // its starting opacity (touch: 200; MIDI: from the velocity)
+} trig_deco_t;
+static trig_deco_t trigDeco[2];         // [0] main / timbre / lfo, [1] effects
+
+/** x inside the trigger area (local coordinates) of a MIDI note, matching the touch handler's mapping */
+static int32_t trig_note_x(float note)
+{
+	return (int32_t)((note - TRIG_NOTE_LOW) * 800.0f / (TRIG_NOTE_HIGH - TRIG_NOTE_LOW)) - TRIG_X;
+}
+
+/** Dashed line at every C, drawn over the pad's background */
+static void trig_draw_cb(lv_event_t * e)
+{
+	lv_obj_t * area = lv_event_get_target_obj(e);
+	lv_layer_t * layer = lv_event_get_layer(e);
+	lv_area_t c;
+	lv_obj_get_coords(area, &c);
+
+	lv_draw_line_dsc_t dsc;
+	lv_draw_line_dsc_init(&dsc);
+	dsc.color = lv_color_hex(0x555B62);
+	dsc.width = 1;
+	dsc.dash_width = 3;
+	dsc.dash_gap = 4;
+	for (int note = 36; note <= 84; note += 12)                 // C2 .. C6
+	{
+		const int32_t x = c.x1 + trig_note_x((float)note);
+		dsc.p1.x = x; dsc.p1.y = c.y1 + 1;
+		dsc.p2.x = x; dsc.p2.y = c.y2 - 1;
+		lv_draw_line(layer, &dsc);
+	}
+}
+
+static lv_obj_t * trig_label(lv_obj_t * area, const char * text, lv_align_t align, int32_t x, int32_t y)
+{
+	lv_obj_t * label = lv_label_create(area);
+	lv_label_set_text(label, text);
+	lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0x8C949C), 0);
+	lv_obj_align(label, align, x, y);                           // follows when the area's height changes
+	return label;
+}
+
+static lv_obj_t * trig_feedback_obj(lv_obj_t * area)
+{
+	lv_obj_t * obj = lv_obj_create(area);
+	lv_obj_remove_style_all(obj);
+	lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+	return obj;
+}
+
+/** Give a trigger area the pad look, octave lines with labels, decay hints and touch feedback objects */
+static void decorate_trigger_area(trig_deco_t * d, lv_obj_t * area)
+{
+	d->area = area;
+	lv_obj_set_style_bg_color(area, lv_color_hex(0x2C2F33), 0);
+	lv_obj_set_style_border_color(area, lv_color_hex(0x4A4F55), 0);
+	lv_obj_set_style_border_width(area, 1, 0);
+	lv_obj_set_style_radius(area, 8, 0);
+	lv_obj_set_style_pad_all(area, 0, 0);
+	lv_obj_add_event_cb(area, trig_draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);
+
+	static const char * names[] = { "C2", "C3", "C4", "C5", "C6" };
+	for (int i = 0; i < 5; i++)
+		trig_label(area, names[i], LV_ALIGN_BOTTOM_LEFT, trig_note_x((float)(36 + 12 * i)) + 4, -6);
+	trig_label(area, "long",  LV_ALIGN_TOP_LEFT,    8,  6);        // y = decay: long at the top
+	trig_label(area, "short", LV_ALIGN_BOTTOM_LEFT, 8, -6);
+
+	// touch feedback: a pitch line over the full height, a dot under the finger, a ripple ring
+	d->line = trig_feedback_obj(area);
+	lv_obj_set_size(d->line, 1, LV_PCT(100));
+	lv_obj_set_style_bg_color(d->line, TRIG_FEEDBACK_COLOR, 0);
+	lv_obj_set_style_bg_opa(d->line, LV_OPA_60, 0);
+
+	d->dot = trig_feedback_obj(area);
+	lv_obj_set_size(d->dot, 10, 10);
+	lv_obj_set_style_radius(d->dot, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_bg_color(d->dot, TRIG_FEEDBACK_COLOR, 0);
+	lv_obj_set_style_bg_opa(d->dot, LV_OPA_COVER, 0);
+
+	d->ring = trig_feedback_obj(area);
+	lv_obj_set_style_radius(d->ring, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_border_color(d->ring, TRIG_FEEDBACK_COLOR, 0);
+	lv_obj_set_style_border_width(d->ring, 2, 0);
+}
+
+/* ripple: the ring grows from 12 to 52 px around the touch point and fades out over 300 ms (v = 0..1000).
+   The centre is stored in the deco: the object's own position isn't updated until LVGL's next layout pass. */
+static void trig_ring_anim_cb(lv_anim_t * a, int32_t v)
+{
+	const trig_deco_t * d = (const trig_deco_t *)lv_anim_get_user_data(a);
+	const int32_t size = 12 + (40 * v) / 1000;
+	lv_obj_set_size(d->ring, size, size);
+	lv_obj_set_pos(d->ring, d->ringX - size / 2, d->ringY - size / 2);
+	lv_obj_set_style_border_opa(d->ring, (lv_opa_t)(d->ringOpa - (d->ringOpa * v) / 1000), 0);
+}
+
+/* release: dot and pitch line fade out over 200 ms (v = opacity) */
+static void trig_fade_anim_cb(void * var, int32_t v)
+{
+	lv_obj_set_style_bg_opa((lv_obj_t *)var, (lv_opa_t)v, 0);
+}
+
+static void trig_hide_cb(lv_anim_t * a)
+{
+	lv_obj_add_flag((lv_obj_t *)a->var, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void trig_fade_out(lv_obj_t * obj, int32_t from)
+{
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, obj);
+	lv_anim_set_exec_cb(&a, trig_fade_anim_cb);
+	lv_anim_set_values(&a, from, 0);
+	lv_anim_set_duration(&a, 200);
+	lv_anim_set_completed_cb(&a, trig_hide_cb);
+	lv_anim_start(&a);
+}
+
+/** Start a ripple at (lx, ly) in the area, starting at opacity opa */
+static void trig_ripple(trig_deco_t * d, int32_t lx, int32_t ly, int32_t opa)
+{
+	lv_anim_delete(d->ring, NULL);                              // stop the previous ripple
+	d->ringX = lx;
+	d->ringY = ly;
+	d->ringOpa = opa;
+	lv_obj_set_size(d->ring, 12, 12);
+	lv_obj_set_pos(d->ring, lx - 6, ly - 6);
+	lv_obj_set_style_border_opa(d->ring, (lv_opa_t)opa, 0);
+	lv_obj_remove_flag(d->ring, LV_OBJ_FLAG_HIDDEN);
+
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, d->ring);
+	lv_anim_set_custom_exec_cb(&a, trig_ring_anim_cb);
+	lv_anim_set_user_data(&a, d);
+	lv_anim_set_values(&a, 0, 1000);
+	lv_anim_set_duration(&a, 300);
+	lv_anim_set_completed_cb(&a, trig_hide_cb);
+	lv_anim_start(&a);
+}
+
+void GUI_triggerTouch(int32_t x, int32_t y, bool newTouch)
+{
+	trig_deco_t * d = &trigDeco[(active_tab == 3) ? 1 : 0];   // tab 3 = effects (own screen, own area)
+	if (d->area == NULL)
+		return;
+	const int32_t lx = x - lv_obj_get_x(d->area);               // local coordinates in the area
+	const int32_t ly = y - lv_obj_get_y(d->area);
+
+	// pitch line and dot follow the finger (stop any fade-out in progress)
+	lv_anim_delete(d->line, trig_fade_anim_cb);
+	lv_anim_delete(d->dot, trig_fade_anim_cb);
+	lv_obj_set_style_bg_opa(d->line, LV_OPA_60, 0);
+	lv_obj_set_style_bg_opa(d->dot, LV_OPA_COVER, 0);
+	lv_obj_set_x(d->line, lx);
+	lv_obj_set_pos(d->dot, lx - 5, ly - 5);
+	lv_obj_remove_flag(d->line, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_remove_flag(d->dot, LV_OBJ_FLAG_HIDDEN);
+
+	if (newTouch)                                               // a strike = one ripple
+		trig_ripple(d, lx, ly, 200);
+}
+
+void GUI_triggerNote(float note, uint8_t velocity)
+{
+	trig_deco_t * d = &trigDeco[(active_tab == 3) ? 1 : 0];   // tab 3 = effects (own screen, own area)
+	if (d->area == NULL)
+		return;
+
+	// x: the note's pitch on the pad (outside the pad's range: at the nearest edge)
+	note = (note < TRIG_NOTE_LOW) ? TRIG_NOTE_LOW : (note > TRIG_NOTE_HIGH) ? TRIG_NOTE_HIGH : note;
+	int32_t lx = trig_note_x(note);
+	const int32_t w = lv_obj_get_width(d->area);
+	lx = (lx < 6) ? 6 : (lx > w - 6) ? w - 6 : lx;
+
+	// y: where a tap would set the current decay (the touch mapping: bottom = 5 short, top = 10 long)
+	const int32_t h = lv_obj_get_height(d->area);
+	float decay = filterbank.decay;
+	decay = (decay < 5.0f) ? 5.0f : (decay > 10.0f) ? 10.0f : decay;
+	int32_t ly = (int32_t)((10.0f - decay) / 5.0f * (float)h);
+	ly = (ly < 6) ? 6 : (ly > h - 6) ? h - 6 : ly;
+
+	// pitch line and dot: flash, then fade out
+	lv_anim_delete(d->line, trig_fade_anim_cb);
+	lv_anim_delete(d->dot, trig_fade_anim_cb);
+	lv_obj_set_x(d->line, lx);
+	lv_obj_set_pos(d->dot, lx - 5, ly - 5);
+	lv_obj_set_style_bg_opa(d->line, LV_OPA_60, 0);
+	lv_obj_set_style_bg_opa(d->dot, LV_OPA_COVER, 0);
+	lv_obj_remove_flag(d->line, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_remove_flag(d->dot, LV_OBJ_FLAG_HIDDEN);
+	trig_fade_out(d->line, LV_OPA_60);
+	trig_fade_out(d->dot, LV_OPA_COVER);
+
+	// ripple, brighter for louder notes
+	trig_ripple(d, lx, ly, 60 + (140 * velocity) / 127);
+}
+
+
+void GUI_triggerRelease(void)
+{
+	for (int i = 0; i < 2; i++)
+	{
+		trig_deco_t * d = &trigDeco[i];
+		if (d->area == NULL || lv_obj_has_flag(d->dot, LV_OBJ_FLAG_HIDDEN))
+			continue;
+		if (lv_anim_get(d->dot, trig_fade_anim_cb) != NULL)    // already fading
+			continue;
+		trig_fade_out(d->line, LV_OPA_60);
+		trig_fade_out(d->dot, LV_OPA_COVER);
+	}
+}
+
 static void GUI_mainScreen()
 {
 	/************* Create main screen ************/
@@ -421,6 +647,7 @@ static void GUI_mainScreen()
 	// lv_obj_set_style_radius(trigArea, 4, 0);
 	lv_obj_set_pos(trigArea, 20, TRIGGERAREA_Y);
 	lv_obj_set_size(trigArea, trigAreaWidth - 40, TRIGGERAREAHEIGHT);
+	decorate_trigger_area(&trigDeco[0], trigArea);
 
 
 	/*************** Draw line indicating morph position   *******************/
@@ -745,6 +972,7 @@ static void GUI_effectsScreen()
 	lv_obj_set_style_bg_color(trigAreaEffects, lv_palette_darken(LV_PALETTE_GREY, 4), 0);
 	lv_obj_set_pos(trigAreaEffects, 20, 480 - TRIGGERAREAHEIGHT_SMALL);
 	lv_obj_set_size(trigAreaEffects, trigAreaWidth - 40, TRIGGERAREAHEIGHT_SMALL);
+	decorate_trigger_area(&trigDeco[0], trigArea);
 
 	lv_obj_t * delayArea = lv_obj_create(scr_effects);
 	lv_obj_add_style(delayArea, &trigArea_style, 0);

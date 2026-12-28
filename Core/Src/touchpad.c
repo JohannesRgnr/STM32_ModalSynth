@@ -104,6 +104,7 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
 			{
 				// data->continue_reading = true;
 				GUI_triggerArea(data->point.x, data->point.y, wasTouched, data);
+				GUI_triggerTouch(data->point.x, data->point.y, wasTouched == 0);
 			}
 			// if inside partials area (main, timbre, lfo)
 			else if (active_tab <= 2 && data->point.y > 80 && data->point.y < 222)
@@ -116,6 +117,8 @@ static void GUI_TSProcess(lv_indev_t * indev, lv_indev_data_t *data)
 			data->point.x = last_x;
 			data->point.y = last_y;
 			data->state = LV_INDEV_STATE_REL;
+			if (wasTouched)
+				GUI_triggerRelease();
 		}
 
 	wasTouched = TS_State.touchDetected;

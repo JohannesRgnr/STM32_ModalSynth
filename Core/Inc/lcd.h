@@ -93,4 +93,13 @@ void GUI_setControl(gui_control_t control, uint8_t value);
 void GUI_selectSpectrum(uint8_t side, uint8_t index);
 
 
+/** Touch feedback in the trigger area (screen coordinates); newTouch = a strike (ripple). Called by the touch handler. */
+void GUI_triggerTouch(int32_t x, int32_t y, bool newTouch);
+/** The finger left the screen: the touch feedback fades out */
+void GUI_triggerRelease(void);
+
+/** A MIDI note-on: ripple at the note's pitch position (brightness from the velocity), pitch line flashes. Main loop only. */
+void GUI_triggerNote(float note, uint8_t velocity);
+
+
 #endif //MODAL_SYNTH_LCD_H
