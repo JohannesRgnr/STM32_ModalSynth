@@ -232,6 +232,10 @@ void USB_MIDI_Task(void)
                 midi_controlChange(packet[2], packet[3]);
                 break;
 
+            case 0xC:                                   // program change: 0-63 -> spectrum A, 64-127 -> B
+                GUI_selectSpectrum(packet[2] >= 64, packet[2] & 63);
+                break;
+
             case 0xE:                                   // pitch bend: LSB, MSB (7 bits each)
                 midi_pitchBend((uint16_t)(packet[2] | (packet[3] << 7)));
                 break;

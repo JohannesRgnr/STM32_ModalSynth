@@ -88,4 +88,9 @@ typedef enum
 void GUI_setControl(gui_control_t control, uint8_t value);
 
 
+/** Select spectrum number index (0 = first in the list) for side A (side 0) or B (side 1), as the dropdown would.
+    Out-of-range numbers are ignored. Main loop only (LVGL). */
+void GUI_selectSpectrum(uint8_t side, uint8_t index);
+
+
 #endif //MODAL_SYNTH_LCD_H

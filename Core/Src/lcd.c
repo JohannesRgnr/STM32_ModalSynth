@@ -1202,6 +1202,16 @@ void GUI_setControl(gui_control_t control, uint8_t value)
 }
 
 
+void GUI_selectSpectrum(uint8_t side, uint8_t index)
+{
+	lv_obj_t * dropdown = side ? spectrum_b : spectrum_a;
+	if (dropdown == NULL || index >= lv_dropdown_get_option_count(dropdown))
+		return;                                                 // no such spectrum: ignore
+
+	lv_dropdown_set_selected(dropdown, index);
+	lv_obj_send_event(dropdown, LV_EVENT_VALUE_CHANGED, NULL);  // runs the dropdown's own callback
+}
+
 /**
  * @brief Draw the morph position as an orange line growing from the left edge:
  *        0 % (preset A) = no line, 100 % (preset B) = full screen width
