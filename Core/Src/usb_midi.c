@@ -9,11 +9,12 @@
 #include "stm32f7xx_hal.h"
 #include "tusb.h"
 #include "lvgl.h"         // lv_snprintf (status text)
-
 #include <math.h>
 #include "help_func.h"    // line_t, mtof
 #include "exciter.h"      // Trigger_NoteLevel
 #include "lcd.h"          // GUI_setControl
+#include "audio.h"        // pitchBendTarget, AUDIO_SetPitchGlideTime, GLIDE_TIME
+#include <stdbool.h>
 
 /* The synth state that a note changes (same as a tap in the trigger area, see touchpad.c) */
 extern line_t exciterAmp, freq;
@@ -22,37 +23,29 @@ extern volatile uint8_t freqJump;
 /** Velocity range: velocity 127 = a full strike (like a tap), velocity 1 = VELOCITY_RANGE_DB quieter */
 #define VELOCITY_RANGE_DB   40.0f
 
-
-/** Pitch limits: the frequencies of MIDI notes 0 and 127, so a bend can't push the pitch out of range */
-#define PITCH_MIN_HZ        8.1758f
-#define PITCH_MAX_HZ        12543.85f
-
-/* Pitch bend state */
+/* Pitch bend state. The bend itself is applied on the audio side (pitchBendTarget), as an offset
+   to whatever pitch is sounding, from MIDI or from a tap; the clamp to the MIDI note range is there too. */
 static float bendRange = 2.0f;      // semitones up and down (1..12, set from the settings tab)
 static float bendNorm  = 0.0f;      // last bend wheel position, -1 .. +1
-static float pitchBase = 0.0f;      // the unbent pitch of the sounding note (Hz)
-static float pitchSent = 0.0f;      // the last value this file wrote into freq.dst
 
-/**
- * Set the target pitch = unbent pitch * bend, clamped to the MIDI note range.
- * If freq.dst changed since our last write, a tap set a new (unbent) pitch: it becomes the base.
- */
-static void apply_pitch(void)
+static void apply_bend(void)
 {
-    if (freq.dst != pitchSent)
-        pitchBase = freq.dst;
-
-    float f = pitchBase * exp2f(bendRange * bendNorm / 12.0f);
-    f = (f < PITCH_MIN_HZ) ? PITCH_MIN_HZ : (f > PITCH_MAX_HZ) ? PITCH_MAX_HZ : f;
-
-    freq.dst  = f;                  // the audio side glides there (30 ms)
-    pitchSent = f;
+    pitchBendTarget = bendRange * bendNorm * (0.693147f / 12.0f);   // semitones -> log frequency ratio
 }
 
 void USB_MIDI_SetBendRange(int semitones)
 {
     bendRange = (float)((semitones < 1) ? 1 : (semitones > 12) ? 12 : semitones);
-    apply_pitch();                  // a held bend follows the new range at once
+    apply_bend();                   // a held bend follows the new range at once
+}
+
+/* Legato: a note played while another key is held glides to its pitch (and still strikes) */
+static uint32_t heldKeys[4];        // one bit per MIDI note, set by note-on, cleared by note-off
+static float portamentoTime = 0.1f; // legato glide time constant (s), CC 5
+
+static bool any_key_held(void)
+{
+    return (heldKeys[0] | heldKeys[1] | heldKeys[2] | heldKeys[3]) != 0;
 }
 
 volatile uint32_t midiRxCount = 0;
@@ -115,7 +108,6 @@ void USB_MIDI_Init(void)
     tusb_init(BOARD_TUD_RHPORT, &init);
 }
 
-
 /**
  * CC numbers -> parameters. Standard meanings where MIDI has one (1 mod wheel, 7 volume, 10 pan,
  * 71-74 sound controllers, 76-78 vibrato, 91 reverb, 93 effect 3), general purpose 16-20 for the rest.
@@ -142,6 +134,18 @@ static const struct { uint8_t cc; gui_control_t control; } cc_map[] =
 
 static void midi_controlChange(uint8_t cc, uint8_t value)
 {
+    // CCs handled here, without a screen control
+    if (cc == 5)                    // portamento time: legato glide 10 ms .. 1 s, exponential
+    {
+        portamentoTime = 0.01f * powf(100.0f, (float)value / 127.0f);
+        return;
+    }
+    if (cc == 120 || cc == 123)     // all sound off / all notes off: forget held keys (missed note-offs)
+    {
+        heldKeys[0] = heldKeys[1] = heldKeys[2] = heldKeys[3] = 0;
+        return;
+    }
+
     for (unsigned i = 0; i < sizeof(cc_map) / sizeof(cc_map[0]); i++)
     {
         if (cc_map[i].cc == cc)
@@ -153,7 +157,9 @@ static void midi_controlChange(uint8_t cc, uint8_t value)
 }
 
 /**
- * Note-on: new pitch (no glide) and a strike whose level follows the velocity
+ * Note-on: new pitch and a strike whose level follows the velocity.
+ * Played while another key is held (legato), the pitch glides there with the portamento time;
+ * otherwise it jumps.
  * @param note MIDI note number 0..127
  * @param velocity 1..127
  */
@@ -164,22 +170,36 @@ static void midi_noteOn(uint8_t note, uint8_t velocity)
     const float dB    = -VELOCITY_RANGE_DB * (127.0f - (float)velocity) / 126.0f;
     const float level = powf(10.0f, dB / 40.0f);
 
-    pitchBase = mtof((float)note);
-    pitchSent = freq.dst;           // so that apply_pitch keeps the new base
-    apply_pitch();                  // includes a held bend; the audio side picks it up at the next control update
-    freqJump = 1;                   // new note: jump, no glide
+    if (any_key_held())
+    {
+        AUDIO_SetPitchGlideTime(portamentoTime);    // legato: glide from the sounding pitch
+    }
+    else
+    {
+        AUDIO_SetPitchGlideTime(GLIDE_TIME);
+        freqJump = 1;                               // new phrase: jump, no glide
+    }
+    freq.dst = mtof((float)note);   // the audio side picks it up at the next control update
     Trigger_NoteLevel(&exciterAmp, level);
+
+    heldKeys[note >> 5] |= 1u << (note & 31);
+}
+
+/** Note-off: only tracks which keys are held (for legato); the sound rings out */
+static void midi_noteOff(uint8_t note)
+{
+    heldKeys[note >> 5] &= ~(1u << (note & 31));
 }
 
 /**
  * Pitch bend: shift the sounding pitch (from MIDI or from a tap) by up to +-bendRange semitones.
- * The pitch glides there (the audio side's 30 ms glide), so bend steps are smooth.
- * @param value 14-bit bend value, 0..16383, center 8192
+ * The audio side smooths the bend with the short glide (GLIDE_TIME), so bend steps are smooth.
+ * @param value 14-bit bend value, 0..16383, centre 8192
  */
 static void midi_pitchBend(uint16_t value)
 {
     bendNorm = ((float)value - 8192.0f) / 8192.0f;      // -1 .. +0.9999
-    apply_pitch();
+    apply_bend();
 }
 
 void USB_MIDI_Task(void)
@@ -197,20 +217,27 @@ void USB_MIDI_Task(void)
 
         switch (packet[0] & 0x0F)
         {
-        case 0x9:                                   // note-on
-            if (packet[3] > 0)
-                midi_noteOn(packet[2], packet[3]);
-            // velocity 0 = note-off: ignored, like any note-off (struck instrument, rings out)
-            break;
-        case 0xB:                                   // control change
-            midi_controlChange(packet[2], packet[3]);
-            break;
-        case 0xE:                                   // pitch bend: LSB, MSB (7 bits each)
-            midi_pitchBend((uint16_t)(packet[2] | (packet[3] << 7)));
-            break;
-        case 0x8:                                   // note-off: ignored
-        default:                                    // everything else: for now ignored
-            break;
+            case 0x9:                                   // note-on (velocity 0 = note-off)
+                if (packet[3] > 0)
+                    midi_noteOn(packet[2], packet[3]);
+                else
+                    midi_noteOff(packet[2]);
+                break;
+
+            case 0x8:                                   // note-off
+                midi_noteOff(packet[2]);
+                break;
+
+            case 0xB:                                   // control change
+                midi_controlChange(packet[2], packet[3]);
+                break;
+
+            case 0xE:                                   // pitch bend: LSB, MSB (7 bits each)
+                midi_pitchBend((uint16_t)(packet[2] | (packet[3] << 7)));
+                break;
+
+            default:                                    // everything else: for now ignored
+                break;
         }
     }
 }
