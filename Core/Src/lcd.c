@@ -21,7 +21,11 @@
 #include "stm32f769i_discovery_audio.h"
 #include "touchpad.h"
 #include "usb_midi.h"
+#include "audio.h"        // scopeBuf, scopeWrite (oscilloscope)
 // #include "touchscreen.h"
+
+
+
 
 static void GUI_mainScreen();
 static void GUI_effectsScreen();
@@ -47,6 +51,8 @@ static void strike_event_cb(lv_event_t * event);
 static void spread_event_cb(lv_event_t * event);
 static void motion_event_cb(lv_event_t * event);
 static void bend_event_cb(lv_event_t * event);
+static void scope_switch_event_cb(lv_event_t * event);
+static void GUI_setScope(bool on);
 static void show_main_controls(bool show);
 static void show_timbre_controls(bool show);
 static void show_lfo_controls(bool show);
@@ -212,6 +218,7 @@ static lv_obj_t * partialsView;             // the single object that holds all 
 static int32_t barX[BANDS];                 // left edge of each bar, screen coordinates (-1 = not shown)
 static int32_t barSetH[BANDS];              // height of the outline: the spectrum as set
 static int32_t barLevelH[BANDS];            // height of the fill: what is ringing now
+static float partialsWidth = PARTIALSAREAWIDTH; // width used by the bars: full, or 2/3 with the scope shown
 
 /**
  * Draws all bars: a dim outline for the spectrum as set, a bright fill for the level.
@@ -265,6 +272,127 @@ static void invalidate_bar(int32_t x)
 }
 
 
+/************* Oscilloscope ************/
+// right third of the partials band, same height as the bars; the bars squeeze into 2/3 of their width
+#define SCOPE_X             527
+#define SCOPE_W             250
+#define SCOPE_PERIODS       3           // periods of the fundamental shown
+#define SCOPE_MIN_SAMPLES   64
+#define SCOPE_MAX_SAMPLES   2048        // window + trigger search must stay well inside SCOPE_BUF_SIZE
+#define SCOPE_MAX_SEARCH    1024
+#define SCOPE_REFRESH_MS    50          // 20 frames per second
+#define SCOPE_COLOR         0x7CE08A
+
+static lv_obj_t * scopeView;
+static lv_timer_t * scopeTimer;
+static int16_t scopeTop[SCOPE_W];       // per column: top and bottom of the trace, relative to the view
+static int16_t scopeBot[SCOPE_W];
+static float scopeGain = 0.0f;          // pixels per int16 unit (auto-scaled)
+
+/**
+ * Take the newest window of the output, triggered on a rising zero crossing, and turn it into one
+ * vertical span per column (min..max of its samples, joined to the previous column)
+ */
+static void GUI_refreshScope(lv_timer_t * timer)
+{
+	(void)timer;
+	const int32_t  H    = maxPartialHeight;
+	const uint32_t mask = SCOPE_BUF_SIZE - 1;
+	const uint32_t w    = scopeWrite;                       // samples written so far
+
+	// window: a few periods of the fundamental, so the picture follows the pitch
+	const float period = FS / freq.val;
+	int32_t n = (int32_t)(SCOPE_PERIODS * period);
+	n = (n < SCOPE_MIN_SAMPLES) ? SCOPE_MIN_SAMPLES : (n > SCOPE_MAX_SAMPLES) ? SCOPE_MAX_SAMPLES : n;
+	int32_t search = (int32_t)period;
+	search = (search > SCOPE_MAX_SEARCH) ? SCOPE_MAX_SEARCH : search;
+
+	// trigger: the latest rising zero crossing that leaves room for the window (free-running if none)
+	uint32_t start = w - (uint32_t)n;
+	for (int32_t k = 0; k < search; k++)
+	{
+		const uint32_t s = w - (uint32_t)n - (uint32_t)k;
+		if (scopeBuf[(s - 1) & mask] < 0 && scopeBuf[s & mask] >= 0)
+		{
+			start = s;
+			break;
+		}
+	}
+
+	// auto gain: the peak fills ~90 % of the half height; fast attack, slow release, floor at -40 dB
+	int32_t peak = 328;
+	for (int32_t i = 0; i < n; i++)
+	{
+		const int32_t v = scopeBuf[(start + (uint32_t)i) & mask];
+		const int32_t a = (v < 0) ? -v : v;
+		if (a > peak)
+			peak = a;
+	}
+	const float target = 0.45f * (float)H / (float)peak;
+	scopeGain = (target < scopeGain || scopeGain == 0.0f) ? target : scopeGain + 0.05f * (target - scopeGain);
+
+	// one span per column
+	const int32_t mid = H / 2;
+	int32_t prevY = mid - (int32_t)(scopeGain * (float)scopeBuf[start & mask]);
+	for (int32_t c = 0; c < SCOPE_W; c++)
+	{
+		const int32_t i0 = (c * n) / SCOPE_W;
+		int32_t i1 = ((c + 1) * n) / SCOPE_W;
+		if (i1 <= i0)
+			i1 = i0 + 1;
+
+		int32_t top = prevY, bot = prevY;
+		for (int32_t i = i0; i < i1; i++)
+		{
+			int32_t y = mid - (int32_t)(scopeGain * (float)scopeBuf[(start + (uint32_t)i) & mask]);
+			y = (y < 0) ? 0 : (y > H - 1) ? H - 1 : y;
+			if (y < top) top = y;
+			if (y > bot) bot = y;
+			prevY = y;
+		}
+		scopeTop[c] = (int16_t)top;
+		scopeBot[c] = (int16_t)bot;
+	}
+
+	lv_obj_invalidate(scopeView);
+}
+
+static void scope_draw_cb(lv_event_t * e)
+{
+	lv_layer_t * layer = lv_event_get_layer(e);
+	lv_area_t view;
+	lv_obj_get_coords(scopeView, &view);
+
+	lv_draw_fill_dsc_t line;
+	lv_draw_fill_dsc_init(&line);
+
+	// centre line
+	line.color = lv_palette_darken(LV_PALETTE_GREY, 3);
+	line.opa = LV_OPA_COVER;
+	const lv_area_t centre = { view.x1, view.y1 + maxPartialHeight / 2, view.x2, view.y1 + maxPartialHeight / 2 };
+	lv_draw_fill(layer, &line, &centre);
+
+	// trace
+	line.color = lv_color_hex(SCOPE_COLOR);
+	for (int32_t c = 0; c < SCOPE_W; c++)
+	{
+		const lv_area_t a = { view.x1 + c, view.y1 + scopeTop[c], view.x1 + c, view.y1 + scopeBot[c] };
+		lv_draw_fill(layer, &line, &a);
+	}
+}
+
+/** Show or hide the scope; the bars use 2/3 of their width while it is shown */
+static void GUI_setScope(bool on)
+{
+	partialsWidth = on ? (PARTIALSAREAWIDTH * 2.0f / 3.0f) : PARTIALSAREAWIDTH;
+	lv_obj_set_flag(scopeView, LV_OBJ_FLAG_HIDDEN, !on);
+	if (on)
+		lv_timer_resume(scopeTimer);
+	else
+		lv_timer_pause(scopeTimer);
+	lv_obj_invalidate(partialsView);        // the bars move: redraw the whole area once
+}
+
 
 static void GUI_mainScreen()
 {
@@ -313,6 +441,23 @@ static void GUI_mainScreen()
 	lv_obj_add_event_cb(partialsView, partials_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 	for (int i = 0; i < BANDS; i++)
 		barX[i] = -1;                                            // nothing drawn yet
+
+
+	/**************************** Oscilloscope ****************************/
+	// right third of the partials band, hidden until switched on in the settings tab
+	scopeView = lv_obj_create(scr_main);
+	lv_obj_remove_style_all(scopeView);
+	lv_obj_remove_flag(scopeView, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_set_pos(scopeView, SCOPE_X, PARTIALSAREA_Y);
+	lv_obj_set_size(scopeView, SCOPE_W, maxPartialHeight);
+	lv_obj_set_style_border_color(scopeView, lv_palette_darken(LV_PALETTE_GREY, 2), 0);
+	lv_obj_set_style_border_width(scopeView, 1, 0);
+	lv_obj_set_style_border_opa(scopeView, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(scopeView, 3, 0);
+	lv_obj_add_event_cb(scopeView, scope_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_add_flag(scopeView, LV_OBJ_FLAG_HIDDEN);
+	scopeTimer = lv_timer_create(GUI_refreshScope, SCOPE_REFRESH_MS, NULL);
+	lv_timer_pause(scopeTimer);
 
 	/**************************** Dropdown menus ****************************/
 	// create labels
@@ -847,6 +992,21 @@ static void GUI_settingsScreen()
 	lv_obj_set_style_text_font(bend_label, &lv_font_montserrat_20, 0);
 	lv_obj_set_style_text_color(bend_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
 	lv_obj_align_to(bend_label, bend_slider, LV_ALIGN_OUT_TOP_MID, 0, -16);          // centred, 16 px above the slider
+
+
+	/* oscilloscope on / off, under the volume arc */
+	lv_obj_t * scope_switch = lv_switch_create(scr_settings);
+	lv_obj_set_size(scope_switch, 56, 28);
+	lv_obj_align_to(scope_switch, volume_arc, LV_ALIGN_OUT_BOTTOM_MID, 30, 24);
+	lv_obj_set_style_bg_color(scope_switch, lv_palette_darken(LV_PALETTE_GREY, 3), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(scope_switch, lv_palette_main(LV_PALETTE_LIGHT_BLUE), LV_PART_INDICATOR | LV_STATE_CHECKED);
+	lv_obj_add_event_cb(scope_switch, scope_switch_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+	lv_obj_t * scope_label = lv_label_create(scr_settings);
+	lv_label_set_text(scope_label, "scope");
+	lv_obj_set_style_text_font(scope_label, &lv_font_montserrat_20, 0);
+	lv_obj_set_style_text_color(scope_label, lv_palette_lighten(LV_PALETTE_GREY, 2), 0);
+	lv_obj_align_to(scope_label, scope_switch, LV_ALIGN_OUT_LEFT_MID, -14, 0);
 }
 
 
@@ -1192,6 +1352,12 @@ static void bend_event_cb(lv_event_t * event)
 	lv_obj_align_to(bend_label, slider, LV_ALIGN_OUT_TOP_MID, 0, -16);   // re-centre: "+/-12" is wider
 }
 
+static void scope_switch_event_cb(lv_event_t * event)
+{
+	lv_obj_t * sw = lv_event_get_target_obj(event);
+	GUI_setScope(lv_obj_has_state(sw, LV_STATE_CHECKED));
+}
+
 
 /************* MIDI control changes ************/
 
@@ -1308,8 +1474,8 @@ void GUI_refreshPartials(lv_timer_t * timer)
 	for (int i = 0; i < BANDS; i++)
 	{
 		// position: only shown if the bar fits within the partials area
-		const int32_t x = (int32_t)((spectrum.freqRatios[i] - 1) * PARTIALSPACING + PARTIALSAREA_X);
-		const int32_t newX = (x < PARTIALSAREA_X + PARTIALSAREAWIDTH) ? x : -1;
+		const int32_t x = (int32_t)((spectrum.freqRatios[i] - 1) * (partialsWidth / 12.0f) + PARTIALSAREA_X);
+		const int32_t newX = (x < PARTIALSAREA_X + (int32_t)partialsWidth) ? x : -1;
 
 		// outline: the level this partial is expected to reach on a strike, on the same dB scale as the fill
 		const float f = freq.val * spectrum.freqRatios[i];

@@ -90,6 +90,9 @@ volatile float spreadTarget = 0.0f;     // written by the GUI: 0 (mono) .. 1 (fu
 volatile float panRateTarget = 0.0f;    // written by the GUI: pan motion rate in Hz, 0 = still
 volatile float bandLevel[BANDS];        // written by the audio side once per block, read by the GUI (bars)
 
+DTCM_DATA volatile int16_t scopeBuf[SCOPE_BUF_SIZE];  // oscilloscope capture (see audio.h); DTCM: not zeroed, harmless
+volatile uint32_t scopeWrite = 0;
+
 /** CPU load measurement (DWT cycle counter) **/
 volatile float audioLoadAvg  = 0.f;     // smoothed audio load, 0..1 (1 = 100 % of the available time)
 volatile float audioLoadPeak = 0.f;     // worst block since the GUI last read it
@@ -199,6 +202,8 @@ ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
 {
     multiLFO_setParams(&lfo, lfo_speed, lfo_amp, lfo_phaseShift);
 
+    const uint32_t scope0 = scopeWrite;     // oscilloscope: where this block's samples go
+
 #if BANDS_TEST_32
     multiLFO_setParams(&lfo2, lfo_speed, lfo_amp, lfo_phaseShift);
 #endif
@@ -274,6 +279,10 @@ ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
         sampleL = SoftClip(sampleL);
         sampleR = SoftClip(sampleR);
 
+
+        // oscilloscope: mono output, (L + R) / 2 as int16
+        scopeBuf[(scope0 + (uint32_t)i) & (SCOPE_BUF_SIZE - 1)] = (int16_t)(16383.0f * (sampleL + sampleR));
+
         // float to int16 conversion
         const int16_t sampleLOut = (int16_t)(32767.0f * sampleL);
         const int16_t sampleROut = (int16_t)(32767.0f * sampleR);
@@ -285,6 +294,8 @@ ITCM_CODE void audioBlock(int16_t *output, const int32_t samples)
         // increment smoothed values (lines)
         // freq.val += freq.inc;
     }
+
+    scopeWrite = scope0 + (uint32_t)samples;   // publish the whole block at once
 
     // Block level: band levels for the GUI bars (16 values, read from the resonator states)
     filterbank_levels(&filterbank, bandLevel);

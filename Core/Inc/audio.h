@@ -30,6 +30,12 @@ extern SAI_HandleTypeDef haudio_in_sai;
 
 #define GLIDE_TIME          0.03f           // default pitch glide time constant (s): finger slides, bend smoothing
 
+/** Oscilloscope capture: the mono output (L+R)/2 as int16, a ring buffer written by the audio block.
+    scopeWrite counts samples; the newest complete sample is scopeBuf[(scopeWrite - 1) & (SCOPE_BUF_SIZE - 1)]. */
+#define SCOPE_BUF_SIZE      4096            // power of 2
+extern volatile int16_t scopeBuf[SCOPE_BUF_SIZE];
+extern volatile uint32_t scopeWrite;
+
 /** Pitch bend from MIDI, as a log frequency ratio (ln 2 / 12 per semitone) */
 extern volatile float pitchBendTarget;
 
