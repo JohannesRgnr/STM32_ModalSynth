@@ -972,7 +972,7 @@ static void GUI_effectsScreen()
 	lv_obj_set_style_bg_color(trigAreaEffects, lv_palette_darken(LV_PALETTE_GREY, 4), 0);
 	lv_obj_set_pos(trigAreaEffects, 20, 480 - TRIGGERAREAHEIGHT_SMALL);
 	lv_obj_set_size(trigAreaEffects, trigAreaWidth - 40, TRIGGERAREAHEIGHT_SMALL);
-	decorate_trigger_area(&trigDeco[0], trigArea);
+	decorate_trigger_area(&trigDeco[1], trigAreaEffects);
 
 	lv_obj_t * delayArea = lv_obj_create(scr_effects);
 	lv_obj_add_style(delayArea, &trigArea_style, 0);
