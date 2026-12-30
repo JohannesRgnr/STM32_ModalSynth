@@ -22,8 +22,6 @@
 #include "touchpad.h"
 #include "usb_midi.h"
 #include "audio.h"        // scopeBuf, scopeWrite (oscilloscope)
-// #include "touchscreen.h"
-
 
 
 
