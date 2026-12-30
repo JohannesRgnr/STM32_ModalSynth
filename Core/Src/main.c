@@ -102,10 +102,10 @@ char* intro_string = "Entering main application... \r\n";
   */
 static void ITCM_Init(void)
 {
-    extern uint32_t _siitcm, _sitcm, _eitcm;     // from the linker script: load address, start, end
-    const uint32_t *src = &_siitcm;
-    uint32_t *dst = &_sitcm;
-    while (dst < &_eitcm)
+    extern uint32_t _siitcm[], _sitcm[], _eitcm[];   // linker-script addresses: arrays, not objects
+    const uint32_t *src = _siitcm;
+    uint32_t *dst = _sitcm;
+    while (dst < _eitcm)
         *dst++ = *src++;
     __DSB();    // make sure all writes are done...
     __ISB();    // ...and the pipeline refetches, before any of this code runs

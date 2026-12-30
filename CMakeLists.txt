@@ -31,14 +31,25 @@ message("Build type: " ${CMAKE_BUILD_TYPE})
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
+
 # Link-time optimisation for Release builds: lets the compiler inline
 # per-sample functions across .c files (SVF, LFO lerp, filterbank...)
-include(CheckIPOSupported)
-check_ipo_supported(RESULT ipo_supported OUTPUT ipo_msg LANGUAGES C)
-if(ipo_supported)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT ipo_supported OUTPUT ipo_msg LANGUAGES C)
+    if(ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    else()
+        message(WARNING "LTO not supported: ${ipo_msg}")
+    endif()
+elseif(STARM_USE_LLD)
+    # clang + lld: set the LTO flags directly. Full LTO (-flto), like GCC's, rather than ThinLTO.
+    # C/C++ only: the startup .s file is plain assembly and must not get -flto.
+    add_compile_options($<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto>)
+    add_link_options($<$<CONFIG:Release>:-flto>)
+    message(STATUS "LTO: clang full LTO, linked with lld")
 else()
-    message(WARNING "LTO not supported: ${ipo_msg}")
+    message(STATUS "LTO disabled for ${CMAKE_C_COMPILER_ID}")
 endif()
 
 # Create an executable object type

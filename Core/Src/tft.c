@@ -129,8 +129,10 @@ void tft_init(void)
 
 	DMA2D_Config();
 
-	static uint8_t buf1[TFT_HOR_RES * 48 * 2];
-	static uint8_t buf2[TFT_HOR_RES * 48 * 2];
+	/* aligned(32): LVGL needs at least LV_DRAW_BUF_ALIGN (4); 32 = Cortex-M7 cache line,
+	 * the safe choice for buffers read by DMA2D. Don't rely on the compiler's default. */
+	static uint8_t buf1[TFT_HOR_RES * 48 * 2] __attribute__((aligned(32)));
+	static uint8_t buf2[TFT_HOR_RES * 48 * 2] __attribute__((aligned(32)));
 	disp = lv_display_create(800, 480);
 	lv_display_set_buffers(disp, buf1, buf2, TFT_HOR_RES * 48 * 2, LV_DISP_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(disp, tft_flush_cb);
