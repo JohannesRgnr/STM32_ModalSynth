@@ -63,8 +63,12 @@ set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -fno-rtti -fno-exceptions -fno-threadsafe-
 
 set(CMAKE_EXE_LINKER_FLAGS "${TARGET_FLAGS}")
 
+# Use LLVM's linker lld instead of GNU ld: it can read LLVM bitcode, which makes LTO possible.
+# Libraries (newlib, libgcc) and the linker script stay the GNU ones.
+set(STARM_USE_LLD ON CACHE BOOL "Link with lld (allows LTO with clang)")
+
 if (STARM_TOOLCHAIN_CONFIG STREQUAL "STARM_HYBRID")
-  # set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --gcc-specs=nano.specs")
+  # set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --gcc-specs=nano.specs")   # full newlib is faster
   set(TOOLCHAIN_LINK_LIBRARIES "m")
 elseif(STARM_TOOLCHAIN_CONFIG STREQUAL "STARM_NEWLIB")
   set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -lcrt0-nosys")
@@ -72,9 +76,15 @@ elseif(STARM_TOOLCHAIN_CONFIG STREQUAL "STARM_PICOLIBC")
   set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -lcrt0-hosted")
 endif()
 
+if(STARM_USE_LLD)
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fuse-ld=lld")
+endif()
+
 # Linker script relative to this file (not CMAKE_SOURCE_DIR, which points into CMake's test projects
 # during try_compile), as in the GCC toolchain file
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -T \"${CMAKE_CURRENT_LIST_DIR}/../STM32F769XX_FLASH.ld\"")
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-Map=${CMAKE_PROJECT_NAME}.map -Wl,--gc-sections")
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -z noexecstack")
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--print-memory-usage ")
+if(NOT STARM_USE_LLD)
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--print-memory-usage")   # GNU ld only
+endif()
