@@ -20,9 +20,25 @@
 - [x] USB device mode for MIDI control
 - [x] double buffering to prevent display flickering
 
-### Build
-- Clone with submodules: `git clone --recursive …` (LVGL, TinyUSB)
-- MIDI: connect the **USB OTG HS** port with a plain micro-B cable (no OTG adapter)
+## Building
+
+Two toolchains are supported, both as CMake presets (CLion shows them as profiles):
+
+| Preset | Compiler | Notes |
+|---|---|---|
+| `Debug` | GCC (`arm-none-eabi-gcc` on the PATH) | `-Og -g3` |
+| `Release` | GCC | `-O3`, LTO |
+| `Release-clang` | ST Arm Clang (`starm-clang`) | `-O3`, full LTO with lld, full newlib: the fastest build (audio ~41 % vs ~51 % with GCC) |
+
+**GCC:** Arm GNU Toolchain, `arm-none-eabi-gcc` must be on the PATH.
+
+**ST Arm Clang:** install [STM32CubeCLT](https://www.st.com/en/development-tools/stm32cubeclt.html) (contains `st-arm-clang` and `GNU-tools-for-STM32`). The preset expects it in `/opt/ST/STM32CubeCLT_1.23.0`; for another version, change `STM32CLT` in `CMakePresets.json`. The hybrid configuration uses clang with GNU newlib and the same linker script, linked by lld (needed for LTO).
+
+After changing a toolchain file or the CubeCLT path: Tools → CMake → Reset Cache and Reload.
+
+With lld there is no memory usage summary after the build; check the sizes with
+`arm-none-eabi-size -A build/Release-clang/Modal_synth.elf`.
+
 
 
 _____________________________________________________
