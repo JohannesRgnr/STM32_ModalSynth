@@ -96,6 +96,7 @@ static void CPU_CACHE_Enable(void);
 char* intro_string = "Entering main application... \r\n";
 
 
+
 /**
   * @brief  Copy the code marked ITCM_CODE from flash to ITCM (see the .itcm_text section in the linker script).
   *         Must run before any of that code is called: first thing in main().
@@ -184,9 +185,9 @@ int main(void)
     /* Infinite loop */
     while (1)
     {
-      //  UserButton();
-        USB_MIDI_Task();     // USB stack + received MIDI
+        //  UserButton();
 
+        USB_MIDI_GuiTask();  // MIDI changes that need the GUI (CCs, program changes, note display)
         lv_task_handler();
 
         HAL_Delay(1);

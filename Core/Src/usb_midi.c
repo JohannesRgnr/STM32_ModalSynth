@@ -47,6 +47,26 @@ static bool any_key_held(void)
     return (heldKeys[0] | heldKeys[1] | heldKeys[2] | heldKeys[3]) != 0;
 }
 
+/* ---- Hand-over to the main loop: LVGL may only be called from there ----
+   The MIDI handler writes the latest value, then sets its bit in pendingMask; USB_MIDI_GuiTask()
+   takes all bits at once. Several CCs to one control within a GUI frame collapse into the last value.
+   The atomics matter from S3 on, when the handler runs in an interrupt and can preempt the main loop. */
+#define PEND_SPECTRUM_A   (1u << 24)
+#define PEND_SPECTRUM_B   (1u << 25)
+#define PEND_NOTE         (1u << 26)
+_Static_assert(GUI_CTRL_COUNT <= 24, "pendingMask: control bits overlap the other flags");
+
+static uint32_t         pendingMask;                // bit i = control i (gui_control_t), plus the flags above
+static volatile uint8_t pendingCC[GUI_CTRL_COUNT];  // latest MIDI value per control
+static volatile uint8_t pendingSpectrum[2];         // latest program change per side (A, B)
+static volatile uint8_t pendingNote, pendingVelocity;
+
+/** Publish: the values written before are visible to the main loop when it sees the bits */
+static void pend(uint32_t bits)
+{
+    __atomic_fetch_or(&pendingMask, bits, __ATOMIC_RELEASE);
+}
+
 /**
  * ULPI interface to the USB3320 PHY: 12 pins, all on alternate function 10 (OTG_HS).
  * CLK PA5, D0 PA3, D1 PB0, D2 PB1, D3 PB10, D4 PB11, D5 PB12, D6 PB13, D7 PB5,
@@ -92,7 +112,7 @@ void USB_MIDI_Init(void)
     __HAL_RCC_USB_OTG_HS_CLK_ENABLE();
 
     // Lowest priority (15): below the audio DMA (14), so USB can never delay the audio.
-    // The interrupt only queues events; the real work happens in tud_task(), in the main loop.
+    // The interrupt only queues events; the work happens in tud_task(), in PendSV (USB_MIDI_PendSV).
     HAL_NVIC_SetPriority(OTG_HS_IRQn, 15, 0);
 
     // No VBUS sensing on this board's HS port: the device connects as soon as the stack starts
@@ -102,6 +122,10 @@ void USB_MIDI_Init(void)
 
     // Start the device stack on OTG HS (TinyUSB enables the interrupt itself)
     const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO };
+
+    // PendSV runs the USB stack and MIDI (see USB_MIDI_PendSV): lowest priority, below the audio
+    HAL_NVIC_SetPriority(PendSV_IRQn, 15, 0);
+
     tusb_init(BOARD_TUD_RHPORT, &init);
 }
 
@@ -148,7 +172,8 @@ static void midi_controlChange(uint8_t cc, uint8_t value)
     {
         if (cc_map[i].cc == cc)
         {
-            GUI_setControl(cc_map[i].control, value);
+            pendingCC[cc_map[i].control] = value;       // the GUI applies it in the main loop
+            pend(1u << cc_map[i].control);
             return;
         }
     }
@@ -169,20 +194,23 @@ static void midi_noteOn(uint8_t note, uint8_t velocity)
     const float level = powf(10.0f, dB / 40.0f);
 
     if (any_key_held())
-    {
         AUDIO_SetPitchGlideTime(portamentoTime);    // legato: glide from the sounding pitch
-    }
     else
-    {
         AUDIO_SetPitchGlideTime(GLIDE_TIME);
+
+    // Order matters once this runs in an interrupt (S3): the audio interrupt can come in between
+    // any two lines. The new pitch first, then the jump flag (else it could jump to the old pitch),
+    // then the strike.
+    freq.dst = mtof((float)note);
+    if (!any_key_held())
         freqJump = 1;                               // new phrase: jump, no glide
-    }
-    freq.dst = mtof((float)note);   // the audio side picks it up at the next control update
     Trigger_NoteLevel(&exciterAmp, level);
 
-    GUI_triggerNote((float)note, velocity);             // show it on the pad
-
     heldKeys[note >> 5] |= 1u << (note & 31);
+
+    pendingNote = note;                             // the ripple on the pad, drawn by the main loop
+    pendingVelocity = velocity;
+    pend(PEND_NOTE);
 }
 
 /** Note-off: only tracks which keys are held (for legato); the sound rings out */
@@ -202,7 +230,7 @@ static void midi_pitchBend(uint16_t value)
     apply_bend();
 }
 
-void USB_MIDI_Task(void)
+static void midi_process(void)
 {
     tud_task();     // enumeration, transfers: everything the USB interrupt queued
 
@@ -231,7 +259,8 @@ void USB_MIDI_Task(void)
                 break;
 
             case 0xC:                                   // program change: 0-63 -> spectrum A, 64-127 -> B
-                GUI_selectSpectrum(packet[2] >= 64, packet[2] & 63);
+                pendingSpectrum[packet[2] >= 64] = packet[2] & 63;
+                pend((packet[2] >= 64) ? PEND_SPECTRUM_B : PEND_SPECTRUM_A);
                 break;
 
             case 0xE:                                   // pitch bend: LSB, MSB (7 bits each)
@@ -244,9 +273,62 @@ void USB_MIDI_Task(void)
     }
 }
 
+/* ---- MIDI processing in PendSV ----
+   The USB interrupt only queues events. TinyUSB calls tud_event_hook_cb() for each one; it pends
+   PendSV, the Cortex-M's own software interrupt (a core exception like SysTick, tied to no peripheral,
+   triggered only by software). PendSV_Handler (stm32f7xx_it.c) calls USB_MIDI_PendSV(), which runs the
+   USB stack and the MIDI parsing.
+   Priority 15 (lowest, like the USB interrupt): it preempts the main loop and LVGL at any moment,
+   but never the audio DMA interrupt (14). So MIDI no longer waits for the GUI.
+   Note: an RTOS (FreeRTOS) would take PendSV for itself; MIDI would then become a task. */
+
+/* TEMP (S3): worst time from the USB interrupt to the MIDI handling, in µs (Live Watch) */
+volatile uint32_t midiDelayMaxUs = 0;
+static volatile uint32_t usbIrqCyc;     // DWT cycle count at the last USB interrupt
+
+void tud_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr)
+{
+    (void)rhport; (void)eventid; (void)in_isr;
+    SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;     // pend PendSV: midi_process() runs as soon as nothing more important runs
+}
+
+void USB_MIDI_PendSV(void)
+{
+    /* TEMP (S3) measurement: delay since the last USB interrupt, worst value per second */
+    // static uint32_t delayMax = 0, windowStart = 0;
+    // const uint32_t d = DWT->CYCCNT - usbIrqCyc;
+    // if (d > delayMax) delayMax = d;
+    // if (HAL_GetTick() - windowStart >= 1000) {
+    //     midiDelayMaxUs = delayMax / (SystemCoreClock / 1000000);
+    //     delayMax = 0;
+    //     windowStart = HAL_GetTick();
+    // }
+
+    midi_process();
+}
+
+
+void USB_MIDI_GuiTask(void)
+{
+    // Take all pending bits at once (atomic: from S3 on, the MIDI interrupt may set new ones meanwhile;
+    // those then wait for the next pass)
+    const uint32_t bits = __atomic_exchange_n(&pendingMask, 0, __ATOMIC_ACQUIRE);
+    if (bits == 0)
+        return;
+
+    for (unsigned c = 0; c < GUI_CTRL_COUNT; c++)
+        if (bits & (1u << c))
+            GUI_setControl((gui_control_t)c, pendingCC[c]);     // slider + its callback, as before
+
+    if (bits & PEND_SPECTRUM_A) GUI_selectSpectrum(0, pendingSpectrum[0]);
+    if (bits & PEND_SPECTRUM_B) GUI_selectSpectrum(1, pendingSpectrum[1]);
+    if (bits & PEND_NOTE)       GUI_triggerNote((float)pendingNote, pendingVelocity);
+}
+
 /** USB OTG HS interrupt (the name comes from the vector table in startup_stm32f769xx.s) */
 void OTG_HS_IRQHandler(void)
 {
+    // usbIrqCyc = DWT->CYCCNT;            // TEMP (S3) measurement
     tusb_int_handler(BOARD_TUD_RHPORT, true);
 }
 

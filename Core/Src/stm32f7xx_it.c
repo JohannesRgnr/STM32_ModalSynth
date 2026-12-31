@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "stm32f7xx_hal.h"
 #include "stm32f7xx.h"
+#include "usb_midi.h"
 // #include "touchscreen.h"
 #ifdef USE_RTOS_SYSTICK
 #include <cmsis_os.h>
@@ -186,7 +187,7 @@ void DebugMon_Handler(void)
 void PendSV_Handler(void)
 {
   /* USER CODE BEGIN PendSV_IRQn 0 */
-
+  USB_MIDI_PendSV();     // USB stack + MIDI, pended by tud_event_hook_cb()
   /* USER CODE END PendSV_IRQn 0 */
   /* USER CODE BEGIN PendSV_IRQn 1 */
 
