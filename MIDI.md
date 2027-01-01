@@ -57,7 +57,7 @@ but not used yet.
 | 18 | general purpose 3 | reverb time | 0 … 1 |
 | 19 | general purpose 4 | reverb feedback | 0 … 1 |
 | 20 | (undefined) | pan motion (travelling wave) | 0 = still, then 0.02 … 2 Hz |
-| 70 | | sound variation → strike position| 0 = off, then edge … middle|
+| 70 | sound variation| strike position| 0 = off, then edge … middle|
 | 71 | resonance | material: frequency-dependent damping | 0 = glass, 64 = neutral, 127 = wood |
 | 72 | release time | decay | short … long (the same range as a tap's height) |
 | 74 | brightness | strike tilt | 0 = dark, 64 = neutral, 127 = bright |
@@ -82,6 +82,15 @@ Current spectra, in list order (positions 0–6): bell 1, bell 2, gong, chord, s
 
 ## Timing
 
-USB data is received in the USB interrupt (priority 15, below the audio DMA at 14) and processed
-in the main loop (`USB_MIDI_Task()`, next to the LVGL handler). Pitch and the smoothed parameters
-reach the audio side at the next control update (every 32 samples, 0.73 ms).
+MIDI is processed in interrupts, independently of the GUI:
+
+- The USB interrupt (priority 15, below the audio DMA at 14) queues the received data and pends
+  PendSV (priority 15), which parses the MIDI about 5 µs later. It preempts the GUI.
+- **Notes and pitch bend** go straight to the audio side. The audio computes 256 frames at a time
+  and picks them up at the start of its next block: 0–5.8 ms at 44.1 kHz. Within that block, pitch
+  and the smoothed parameters are updated every 32 samples (0.73 ms).
+- **Control changes and program changes** move the controls on screen, and the controls set the
+  parameters. They are applied in the main loop before the next GUI frame (typically within ~20 ms,
+  up to ~45 ms while switching tabs). 
+ 
+
